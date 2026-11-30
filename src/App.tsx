@@ -1,0 +1,619 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  DEFAULT_SETTINGS,
+  type ExportFormat,
+  type NavTab,
+  type ThemeMode,
+  type UserProfileSettings,
+  type WorkLog,
+  type WorkLogDraft,
+} from './types/workLog';
+import { useAuth } from './contexts/AuthContext';
+import { firestoreService } from './services/firestoreService';
+import {
+  calculateDailyStreak,
+  calculateDaySummary,
+  calculateMonthlySummary,
+  formatMonthLabel,
+  parseLocalIsoDate,
+  toLocalIsoDate,
+} from './utils/metrics';
+import { useDynamicBrandFavicon } from './components/BrandLogo';
+import { AppSplashLoader } from './components/AppSplashLoader';
+import { LandingPage } from './components/LandingPage';
+import { AuthPage } from './components/AuthPage';
+import { NavigationShell } from './components/NavigationShell';
+import { DashboardView } from './components/DashboardView';
+import { LogWorkView } from './components/LogWorkView';
+import { HistoryView } from './components/HistoryView';
+import { InsightsPage } from './components/InsightsPage';
+import { ProfileSettingsDrawer } from './components/ProfileSettingsDrawer';
+import { ExportModal } from './components/ExportModal';
+import { DeleteConfirmModal, ToastBanner } from './components/Modals';
+
+const THEME_PREF_KEY = 'framelog_theme';
+
+function readStoredTheme(): ThemeMode {
+  try {
+    return window.localStorage.getItem(THEME_PREF_KEY) === 'light' ? 'light' : 'dark';
+  } catch {
+    return 'dark';
+  }
+}
+
+function applyThemeToDocument(theme: ThemeMode): void {
+  const root = document.documentElement;
+  if (theme === 'dark') {
+    root.classList.add('dark');
+  } else {
+    root.classList.remove('dark');
+  }
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) {
+    metaTheme.setAttribute('content', theme === 'dark' ? '#08080A' : '#F3F4F6');
+  }
+  try {
+    window.localStorage.setItem(THEME_PREF_KEY, theme);
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function WorkspaceLoadingSkeleton() {
+  return (
+    <div className="space-y-6 animate-pulse" aria-label="Loading workspace">
+      <div className="space-y-2.5">
+        <div className="h-9 w-56 rounded-2xl bg-zinc-200/80 dark:bg-white/[0.06]" />
+        <div className="h-4 w-72 rounded-xl bg-zinc-200/60 dark:bg-white/[0.04]" />
+      </div>
+
+      <div className="fl-card p-6 sm:p-7 space-y-5">
+        <div className="flex items-center justify-between">
+          <div className="h-4 w-36 rounded-lg bg-zinc-200/70 dark:bg-white/[0.06]" />
+          <div className="h-8 w-16 rounded-full bg-zinc-200/70 dark:bg-white/[0.06]" />
+        </div>
+        <div className="h-12 w-52 rounded-2xl bg-zinc-200/80 dark:bg-white/[0.07]" />
+        <div className="h-3 w-full rounded-full bg-zinc-200/70 dark:bg-white/[0.06]" />
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {[1, 2, 3].map((k) => (
+          <div key={k} className="fl-card p-5 space-y-3">
+            <div className="h-3.5 w-24 rounded-lg bg-zinc-200/70 dark:bg-white/[0.06]" />
+            <div className="h-8 w-28 rounded-xl bg-zinc-200/80 dark:bg-white/[0.07]" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  useDynamicBrandFavicon();
+
+  const { user, authLoading, logout } = useAuth();
+
+  const todayIso = useMemo(() => toLocalIsoDate(), []);
+  const initialDate = useMemo(() => parseLocalIsoDate(todayIso), [todayIso]);
+
+  const skipIntroOnStart = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('autostart') === '1';
+  }, []);
+
+  const [showSplash, setShowSplash] = useState(!skipIntroOnStart);
+  const [splashKey, setSplashKey] = useState(0);
+
+  // Public screen state when logged out ('landing' | 'auth')
+  const [publicScreen, setPublicScreen] = useState<'landing' | 'auth'>('landing');
+  // Authenticated user voluntarily previewing Landing Page from Profile Settings
+  const [viewingLanding, setViewingLanding] = useState(false);
+
+  const [theme, setTheme] = useState<ThemeMode>(() => readStoredTheme());
+  const [logs, setLogs] = useState<WorkLog[]>([]);
+  const [settings, setSettings] = useState<UserProfileSettings>(() => ({
+    ...DEFAULT_SETTINGS,
+    theme: readStoredTheme(),
+  }));
+  const [dataLoading, setDataLoading] = useState(false);
+
+  const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
+  const [selectedYear, setSelectedYear] = useState(initialDate.getFullYear());
+  const [selectedMonth, setSelectedMonth] = useState(initialDate.getMonth());
+  const [selectedDateIso, setSelectedDateIso] = useState(todayIso);
+  const [showWholeMonth, setShowWholeMonth] = useState(false);
+  const [selectedBrand, setSelectedBrand] = useState('All');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const [editingLog, setEditingLog] = useState<WorkLog | null>(null);
+  const [pendingDeleteLog, setPendingDeleteLog] = useState<WorkLog | null>(null);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [exportModal, setExportModal] = useState<{
+    open: boolean;
+    format: ExportFormat;
+    brand: string;
+  }>({ open: false, format: 'pdf', brand: 'All' });
+
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback((message: string) => {
+    setToastMessage(message);
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMessage(null);
+    }, 3200);
+  }, []);
+
+  useEffect(() => {
+    applyThemeToDocument(theme);
+  }, [theme]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Subscribe to real-time Firestore collections whenever an authenticated user is present
+  useEffect(() => {
+    if (!user) {
+      setLogs([]);
+      setSettings((prev) => ({
+        ...DEFAULT_SETTINGS,
+        theme: prev.theme,
+      }));
+      setDataLoading(false);
+      setViewingLanding(false);
+      setEditingLog(null);
+      setPendingDeleteLog(null);
+      setProfileOpen(false);
+      return;
+    }
+
+    setDataLoading(true);
+    setViewingLanding(false);
+
+    let logsResolved = false;
+    let settingsResolved = false;
+    const markResolved = () => {
+      if (logsResolved && settingsResolved) {
+        setDataLoading(false);
+      }
+    };
+
+    const unsubLogs = firestoreService.subscribeToWorkLogs(
+      user.uid,
+      (loadedLogs) => {
+        setLogs(loadedLogs);
+        logsResolved = true;
+        markResolved();
+      },
+      () => {
+        logsResolved = true;
+        markResolved();
+      }
+    );
+
+    const unsubSettings = firestoreService.subscribeToUserSettings(
+      user.uid,
+      {
+        displayName: user.displayName,
+        email: user.email,
+        photoURL: user.photoURL,
+      },
+      (loadedSettings) => {
+        setSettings(loadedSettings);
+        setTheme(loadedSettings.theme);
+        settingsResolved = true;
+        markResolved();
+      },
+      () => {
+        settingsResolved = true;
+        markResolved();
+      }
+    );
+
+    return () => {
+      unsubLogs();
+      unsubSettings();
+    };
+  }, [user]);
+
+  const monthlySummary = useMemo(
+    () =>
+      calculateMonthlySummary(
+        logs,
+        selectedYear,
+        selectedMonth,
+        settings.monthlyGoalMinutes
+      ),
+    [logs, selectedYear, selectedMonth, settings.monthlyGoalMinutes]
+  );
+
+  const todaySummary = useMemo(
+    () => calculateDaySummary(logs, todayIso),
+    [logs, todayIso]
+  );
+
+  const dailyStreak = useMemo(
+    () => calculateDailyStreak(logs, todayIso),
+    [logs, todayIso]
+  );
+
+  const monthLabel = useMemo(
+    () => formatMonthLabel(selectedYear, selectedMonth),
+    [selectedYear, selectedMonth]
+  );
+
+  const handleLaunchFromLanding = () => {
+    if (user) {
+      setViewingLanding(false);
+    } else {
+      setPublicScreen('auth');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenLandingPage = () => {
+    setViewingLanding(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleReplayIntro = () => {
+    setSplashKey((k) => k + 1);
+    setShowSplash(true);
+  };
+
+  const handleToggleTheme = async () => {
+    const nextTheme: ThemeMode = theme === 'dark' ? 'light' : 'dark';
+    setTheme(nextTheme);
+    setSettings((prev) => ({ ...prev, theme: nextTheme }));
+    if (user) {
+      try {
+        await firestoreService.updateUserSettings(user.uid, { theme: nextTheme });
+      } catch {
+        // Keep local UI theme even if offline write is queued/rejected
+      }
+    }
+  };
+
+  const handleSaveSettings = async (patch: Partial<UserProfileSettings>) => {
+    setSettings((prev) => ({ ...prev, ...patch }));
+    if (patch.theme) {
+      setTheme(patch.theme);
+    }
+    if (!user) return;
+    try {
+      await firestoreService.updateUserSettings(user.uid, patch);
+      showToast('Profile & settings saved.');
+    } catch {
+      showToast('Could not save settings right now. Please try again.');
+    }
+  };
+
+  const handleUpdateTargets = async (patch: {
+    monthlyGoalMinutes: number;
+    dailyTargetMinutes: number;
+  }) => {
+    setSettings((prev) => ({ ...prev, ...patch }));
+    if (!user) return;
+    try {
+      await firestoreService.updateUserSettings(user.uid, patch);
+      showToast('Goals updated.');
+    } catch {
+      showToast('Could not update goals right now. Please try again.');
+    }
+  };
+
+  const handleAddBrand = async (newBrand: string) => {
+    const trimmed = newBrand.trim();
+    if (!trimmed) return;
+    const exists = settings.customBrands.some(
+      (b) => b.toLowerCase() === trimmed.toLowerCase()
+    );
+    if (exists) return;
+
+    const updatedBrands = [...settings.customBrands, trimmed];
+    setSettings((prev) => ({ ...prev, customBrands: updatedBrands }));
+    if (!user) return;
+    try {
+      await firestoreService.updateUserSettings(user.uid, { customBrands: updatedBrands });
+      showToast(`Added "${trimmed}" to platforms.`);
+    } catch {
+      showToast('Could not add platform right now.');
+    }
+  };
+
+  const handlePrevMonth = () => {
+    const d = new Date(selectedYear, selectedMonth - 1, 1, 12, 0, 0);
+    setSelectedYear(d.getFullYear());
+    setSelectedMonth(d.getMonth());
+    setSelectedDateIso(toLocalIsoDate(d));
+    setShowWholeMonth(true);
+  };
+
+  const handleNextMonth = () => {
+    const d = new Date(selectedYear, selectedMonth + 1, 1, 12, 0, 0);
+    setSelectedYear(d.getFullYear());
+    setSelectedMonth(d.getMonth());
+    setSelectedDateIso(toLocalIsoDate(d));
+    setShowWholeMonth(true);
+  };
+
+  const handleSelectTab = (tab: NavTab) => {
+    if (tab !== 'log') {
+      setEditingLog(null);
+    }
+    setActiveTab(tab);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleStartEditLog = (log: WorkLog) => {
+    setEditingLog(log);
+    setActiveTab('log');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSubmitLog = async (draft: WorkLogDraft, editingId: string | null) => {
+    if (!user) return;
+    try {
+      if (editingId) {
+        await firestoreService.updateWorkLog(user.uid, editingId, draft);
+        showToast(
+          `Updated ${draft.show.trim()} (${draft.episodes.length} ${
+            draft.episodes.length === 1 ? 'ep' : 'eps'
+          }).`
+        );
+      } else {
+        const created = await firestoreService.createWorkLog(user.uid, draft);
+        const loggedDate = parseLocalIsoDate(created.date);
+        setSelectedYear(loggedDate.getFullYear());
+        setSelectedMonth(loggedDate.getMonth());
+        setSelectedDateIso(created.date);
+        setShowWholeMonth(false);
+        showToast(
+          `Saved ${created.show} (${created.episodes.length} ${
+            created.episodes.length === 1 ? 'ep' : 'eps'
+          }).`
+        );
+      }
+
+      setEditingLog(null);
+      setActiveTab('dashboard');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch {
+      showToast('Could not save work log. Please check your connection and try again.');
+    }
+  };
+
+  const handleConfirmDelete = async (id: string) => {
+    if (!user) return;
+    try {
+      await firestoreService.deleteWorkLog(user.uid, id);
+      showToast('Work log deleted.');
+    } catch {
+      showToast('Could not delete work log right now.');
+    } finally {
+      setPendingDeleteLog(null);
+    }
+  };
+
+  const handleResetAllLogs = async () => {
+    if (!user) return;
+    try {
+      await firestoreService.resetAllWorkLogs(user.uid);
+      setSelectedBrand('All');
+      setSearchQuery('');
+      showToast('All work logs have been reset.');
+    } catch {
+      showToast('Could not reset logs right now.');
+    }
+  };
+
+  const handleSignOut = async () => {
+    try {
+      await logout();
+      setPublicScreen('landing');
+      setActiveTab('dashboard');
+      showToast('Signed out.');
+    } catch {
+      showToast('Could not sign out right now.');
+    }
+  };
+
+  const handleOpenExportModal = (format: ExportFormat, brand = 'All') => {
+    setExportModal({ open: true, format, brand });
+  };
+
+  // While Firebase Auth resolves initial session, display the Episode-Scroll Splash Loader
+  if (authLoading) {
+    return (
+      <AppSplashLoader
+        key="auth-boot"
+        onComplete={() => {
+          // Wait until authLoading settles before dismissing
+        }}
+      />
+    );
+  }
+
+  return (
+    <>
+      {showSplash && (
+        <AppSplashLoader
+          key={splashKey}
+          onComplete={() => setShowSplash(false)}
+        />
+      )}
+
+      {!user ? (
+        publicScreen === 'auth' ? (
+          <AuthPage
+            theme={theme}
+            onToggleTheme={() => void handleToggleTheme()}
+            onBackToLanding={() => {
+              setPublicScreen('landing');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+        ) : (
+          <LandingPage
+            theme={theme}
+            onToggleTheme={() => void handleToggleTheme()}
+            onLaunchApp={handleLaunchFromLanding}
+          />
+        )
+      ) : viewingLanding ? (
+        <LandingPage
+          theme={theme}
+          onToggleTheme={() => void handleToggleTheme()}
+          onLaunchApp={handleLaunchFromLanding}
+        />
+      ) : (
+        <>
+          <NavigationShell
+            activeTab={activeTab}
+            onSelectTab={handleSelectTab}
+            monthlySummary={monthlySummary}
+            monthLabel={monthLabel}
+            displayName={settings.displayName}
+            photoURL={user.photoURL || settings.photoURL}
+            theme={theme}
+            dailyStreak={dailyStreak}
+            onPrevMonth={handlePrevMonth}
+            onNextMonth={handleNextMonth}
+            onToggleTheme={() => void handleToggleTheme()}
+            onOpenProfile={() => setProfileOpen(true)}
+          >
+            {dataLoading ? (
+              <WorkspaceLoadingSkeleton />
+            ) : (
+              <>
+                {activeTab === 'dashboard' && (
+                  <DashboardView
+                    logs={logs}
+                    displayName={settings.displayName}
+                    brands={settings.customBrands}
+                    todayIso={todayIso}
+                    selectedYear={selectedYear}
+                    selectedMonth={selectedMonth}
+                    selectedDateIso={selectedDateIso}
+                    showWholeMonth={showWholeMonth}
+                    selectedBrand={selectedBrand}
+                    searchQuery={searchQuery}
+                    monthlySummary={monthlySummary}
+                    todaySummary={todaySummary}
+                    dailyStreak={dailyStreak}
+                    onOpenSettings={() => setProfileOpen(true)}
+                    onSelectBrand={setSelectedBrand}
+                    onSearchChange={setSearchQuery}
+                    onSelectDate={(iso) => {
+                      setSelectedDateIso(iso);
+                      const d = parseLocalIsoDate(iso);
+                      setSelectedYear(d.getFullYear());
+                      setSelectedMonth(d.getMonth());
+                    }}
+                    onToggleWholeMonth={setShowWholeMonth}
+                    onNavigateLogWork={() => {
+                      setEditingLog(null);
+                      setActiveTab('log');
+                    }}
+                    onEditLog={handleStartEditLog}
+                    onRequestDeleteLog={setPendingDeleteLog}
+                  />
+                )}
+
+                {activeTab === 'log' && (
+                  <LogWorkView
+                    logs={logs}
+                    brands={settings.customBrands}
+                    todayIso={todayIso}
+                    editingLog={editingLog}
+                    onAddBrand={handleAddBrand}
+                    onSubmit={handleSubmitLog}
+                    onCancel={() => {
+                      setEditingLog(null);
+                      setActiveTab('dashboard');
+                    }}
+                  />
+                )}
+
+                {activeTab === 'history' && (
+                  <HistoryView
+                    logs={logs}
+                    brands={settings.customBrands}
+                    todayIso={todayIso}
+                    onNavigateLogWork={() => {
+                      setEditingLog(null);
+                      setActiveTab('log');
+                    }}
+                    onEditLog={handleStartEditLog}
+                    onRequestDeleteLog={setPendingDeleteLog}
+                    onOpenExportModal={handleOpenExportModal}
+                  />
+                )}
+
+                {activeTab === 'insights' && (
+                  <InsightsPage
+                    logs={logs}
+                    settings={settings}
+                    todayIso={todayIso}
+                    monthLabel={monthLabel}
+                    dailyStreak={dailyStreak}
+                    theme={theme}
+                    onUpdateTargets={handleUpdateTargets}
+                    onNavigateLogWork={() => {
+                      setEditingLog(null);
+                      setActiveTab('log');
+                    }}
+                  />
+                )}
+              </>
+            )}
+          </NavigationShell>
+
+          <ProfileSettingsDrawer
+            isOpen={profileOpen}
+            settings={settings}
+            userEmail={user.email ?? undefined}
+            userPhotoURL={user.photoURL ?? undefined}
+            logs={logs}
+            onClose={() => setProfileOpen(false)}
+            onSaveSettings={handleSaveSettings}
+            onToggleTheme={handleToggleTheme}
+            onOpenLandingPage={handleOpenLandingPage}
+            onReplayIntro={handleReplayIntro}
+            onOpenExportModal={(fmt) => handleOpenExportModal(fmt, 'All')}
+            onResetAllLogs={handleResetAllLogs}
+            onSignOut={handleSignOut}
+          />
+
+          <ExportModal
+            isOpen={exportModal.open}
+            initialFormat={exportModal.format}
+            initialBrand={exportModal.brand}
+            logs={logs}
+            brands={settings.customBrands}
+            settings={settings}
+            todayIso={todayIso}
+            onClose={() => setExportModal((prev) => ({ ...prev, open: false }))}
+            onExported={showToast}
+          />
+
+          <DeleteConfirmModal
+            log={pendingDeleteLog}
+            onCancel={() => setPendingDeleteLog(null)}
+            onConfirm={handleConfirmDelete}
+          />
+
+          <ToastBanner message={toastMessage} onDismiss={() => setToastMessage(null)} />
+        </>
+      )}
+    </>
+  );
+}

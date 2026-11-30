@@ -1,0 +1,762 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Calendar,
+  Check,
+  Clock,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type {
+  EpisodeDraft,
+  WorkLog,
+  WorkLogDraft,
+  WorkLogValidationErrors,
+} from '../types/workLog';
+import {
+  calculateDaySummary,
+  clampMinutes,
+  clampSeconds,
+  formatReadableDate,
+  formatShortDayLabel,
+  formatShortDuration,
+  getShowSuggestions,
+  shiftIsoDays,
+  suggestNextEpisodeNo,
+  sumEpisodesDuration,
+  validateWorkLogDraft,
+} from '../utils/metrics';
+import { generateUid } from '../services/firestoreService';
+import { SignaturePillButton, SparkAccent } from './BrandIcons';
+
+interface LogWorkViewProps {
+  logs: WorkLog[];
+  brands: string[];
+  todayIso: string;
+  editingLog: WorkLog | null;
+  onAddBrand: (newBrand: string) => Promise<void>;
+  onSubmit: (draft: WorkLogDraft, editingId: string | null) => Promise<void>;
+  onCancel: () => void;
+}
+
+interface EpisodeRowState {
+  id: string;
+  episodeNo: string;
+  durationMin: string;
+  durationSec: string;
+}
+
+function makeEmptyRow(suggestedEpisodeNo = ''): EpisodeRowState {
+  return {
+    id: generateUid('ep'),
+    episodeNo: suggestedEpisodeNo,
+    durationMin: '',
+    durationSec: '',
+  };
+}
+
+export const LogWorkView: React.FC<LogWorkViewProps> = ({
+  logs,
+  brands,
+  todayIso,
+  editingLog,
+  onAddBrand,
+  onSubmit,
+  onCancel,
+}) => {
+  const yesterdayIso = useMemo(() => shiftIsoDays(todayIso, -1), [todayIso]);
+
+  const [date, setDate] = useState(editingLog?.date ?? todayIso);
+  const [brand, setBrand] = useState(editingLog?.brand ?? (brands[0] ?? 'KukuFM'));
+  const [show, setShow] = useState(editingLog?.show ?? '');
+  const [episodeRows, setEpisodeRows] = useState<EpisodeRowState[]>(() =>
+    editingLog && editingLog.episodes.length > 0
+      ? editingLog.episodes.map((ep) => ({
+          id: ep.id,
+          episodeNo: ep.episodeNo,
+          durationMin: String(ep.durationMin),
+          durationSec: String(ep.durationSec),
+        }))
+      : [makeEmptyRow()]
+  );
+
+  // Strictly writable free-text fields (NO number steppers)
+  const [creations, setCreations] = useState(editingLog?.creations ?? '');
+  const [corrections, setCorrections] = useState(editingLog?.corrections ?? '');
+  const [extraCorrections, setExtraCorrections] = useState(editingLog?.extraCorrections ?? '');
+  const [description, setDescription] = useState(editingLog?.description ?? '');
+
+  const [addingBrand, setAddingBrand] = useState(false);
+  const [newBrandName, setNewBrandName] = useState('');
+  const [showDropdownOpen, setShowDropdownOpen] = useState(false);
+  const [errors, setErrors] = useState<WorkLogValidationErrors>({});
+  const [submitting, setSubmitting] = useState(false);
+
+  const dateInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (editingLog) {
+      setDate(editingLog.date);
+      setBrand(editingLog.brand);
+      setShow(editingLog.show);
+      setEpisodeRows(
+        editingLog.episodes.length > 0
+          ? editingLog.episodes.map((ep) => ({
+              id: ep.id,
+              episodeNo: ep.episodeNo,
+              durationMin: String(ep.durationMin),
+              durationSec: String(ep.durationSec),
+            }))
+          : [makeEmptyRow()]
+      );
+      setCreations(editingLog.creations);
+      setCorrections(editingLog.corrections);
+      setExtraCorrections(editingLog.extraCorrections);
+      setDescription(editingLog.description);
+    } else {
+      setDate(todayIso);
+      setBrand(brands[0] ?? 'KukuFM');
+      setShow('');
+      setEpisodeRows([makeEmptyRow()]);
+      setCreations('');
+      setCorrections('');
+      setExtraCorrections('');
+      setDescription('');
+    }
+    setErrors({});
+  }, [editingLog, todayIso, brands]);
+
+  const parsedEpisodeDrafts: EpisodeDraft[] = useMemo(
+    () =>
+      episodeRows.map((row) => ({
+        id: row.id,
+        episodeNo: row.episodeNo,
+        durationMin: row.durationMin === '' ? 0 : clampMinutes(Number.parseInt(row.durationMin, 10)),
+        durationSec: row.durationSec === '' ? 0 : clampSeconds(Number.parseInt(row.durationSec, 10)),
+      })),
+    [episodeRows]
+  );
+
+  const entryTotalSeconds = useMemo(
+    () => sumEpisodesDuration(parsedEpisodeDrafts),
+    [parsedEpisodeDrafts]
+  );
+
+  // Other saved logs on the currently selected date (excluding the one being edited)
+  const existingDaySummary = useMemo(
+    () => calculateDaySummary(logs, date, editingLog?.id ?? null),
+    [logs, date, editingLog?.id]
+  );
+
+  const combinedFullDaySeconds = existingDaySummary.totalSeconds + entryTotalSeconds;
+
+  const showSuggestions = useMemo(
+    () => getShowSuggestions(logs, brand, show),
+    [logs, brand, show]
+  );
+
+  const handleAddEpisodeRow = () => {
+    const lastRow = episodeRows[episodeRows.length - 1];
+    const nextSuggestion = lastRow ? suggestNextEpisodeNo(lastRow.episodeNo) : '';
+    setEpisodeRows((prev) => [...prev, makeEmptyRow(nextSuggestion)]);
+    setErrors((prev) => ({ ...prev, episodes: undefined }));
+  };
+
+  const handleRemoveEpisodeRow = (id: string) => {
+    setEpisodeRows((prev) => (prev.length > 1 ? prev.filter((r) => r.id !== id) : prev));
+  };
+
+  const updateEpisodeRow = (id: string, patch: Partial<EpisodeRowState>) => {
+    setEpisodeRows((prev) =>
+      prev.map((row) => (row.id === id ? { ...row, ...patch } : row))
+    );
+    setErrors((prev) => ({ ...prev, episodes: undefined }));
+  };
+
+  const handleSaveNewBrand = async () => {
+    const trimmed = newBrandName.trim();
+    if (!trimmed) return;
+    await onAddBrand(trimmed);
+    setBrand(trimmed);
+    setNewBrandName('');
+    setAddingBrand(false);
+    setErrors((prev) => ({ ...prev, brand: undefined }));
+  };
+
+  const handleFormSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const draft: WorkLogDraft = {
+      date,
+      brand,
+      show,
+      episodes: parsedEpisodeDrafts,
+      creations,
+      corrections,
+      extraCorrections,
+      description,
+    };
+
+    const validationErrors = validateWorkLogDraft(draft);
+    if (Object.keys(validationErrors).length > 0) {
+      setErrors(validationErrors);
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await onSubmit(draft, editingLog ? editingLog.id : null);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="max-w-3xl mx-auto space-y-6">
+      {/* Header */}
+      <header>
+        <button
+          type="button"
+          onClick={onCancel}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-500 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white transition-colors mb-3 cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+          <span>Back to Dashboard</span>
+        </button>
+
+        <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-zinc-950 dark:text-white leading-tight">
+          {editingLog ? 'Edit Your ' : 'Log Your '}
+          <span className="relative inline-block text-zinc-950 dark:text-[#E5F73B]">
+            <SparkAccent className="w-6 h-5 absolute -top-4 -right-5 pointer-events-none" />
+            <span className="dark:text-[#E5F73B] underline decoration-[#E5F73B] decoration-4 underline-offset-4 dark:no-underline">
+              Work
+            </span>
+          </span>
+        </h1>
+        <p className="mt-1.5 text-sm text-zinc-600 dark:text-zinc-400 font-medium">
+          {editingLog
+            ? `Updating ${editingLog.show} · ${formatReadableDate(editingLog.date)}`
+            : 'Record your creative flow'}
+        </p>
+      </header>
+
+      <form onSubmit={handleFormSubmit} noValidate className="space-y-4">
+        {/* 1. DATE CARD */}
+        <section className="fl-card p-5 space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label
+              htmlFor="worklog-date"
+              className="text-xs font-bold text-zinc-500 dark:text-zinc-400 tracking-wide"
+            >
+              Date
+            </label>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setDate(todayIso);
+                  setErrors((prev) => ({ ...prev, date: undefined }));
+                }}
+                className={`h-8 px-3.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+                  date === todayIso
+                    ? 'bg-[#E5F73B] text-[#09090B] border-[#E5F73B]'
+                    : 'fl-nested text-zinc-600 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-white/20'
+                }`}
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDate(yesterdayIso);
+                  setErrors((prev) => ({ ...prev, date: undefined }));
+                }}
+                className={`h-8 px-3.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+                  date === yesterdayIso
+                    ? 'bg-[#E5F73B] text-[#09090B] border-[#E5F73B]'
+                    : 'fl-nested text-zinc-600 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-white/20'
+                }`}
+              >
+                Yesterday
+              </button>
+            </div>
+          </div>
+
+          <div className="relative flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                if (dateInputRef.current?.showPicker) {
+                  dateInputRef.current.showPicker();
+                } else {
+                  dateInputRef.current?.focus();
+                  dateInputRef.current?.click();
+                }
+              }}
+              className="flex-1 h-13 px-4 rounded-2xl fl-nested hover:border-zinc-400 dark:hover:border-[#E5F73B]/60 flex items-center justify-between text-left transition-colors cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-3">
+                <Calendar className="w-4 h-4 text-[#7A8700] dark:text-[#E5F73B]" aria-hidden="true" />
+                <span className="font-mono text-sm sm:text-[15px] font-semibold text-zinc-950 dark:text-white tabular-nums">
+                  {formatReadableDate(date)}
+                </span>
+              </span>
+              <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+                Pick date
+              </span>
+            </button>
+
+            <input
+              ref={dateInputRef}
+              id="worklog-date"
+              type="date"
+              value={date}
+              onChange={(e) => {
+                if (e.target.value) {
+                  setDate(e.target.value);
+                  setErrors((prev) => ({ ...prev, date: undefined }));
+                }
+              }}
+              aria-label="Custom work log date"
+              className="h-13 px-3 rounded-2xl fl-nested font-mono text-xs font-semibold text-zinc-700 dark:text-zinc-200 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] w-[142px] shrink-0"
+            />
+          </div>
+          {errors.date && (
+            <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
+              {errors.date}
+            </p>
+          )}
+        </section>
+
+        {/* 2. BRAND / PLATFORM + 3. SHOW */}
+        <section className="fl-card p-5 space-y-5">
+          {/* Brand Pills */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-zinc-500 dark:text-zinc-400 tracking-wide">
+                Brand / Platform
+              </span>
+              {errors.brand && (
+                <span role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
+                  {errors.brand}
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {brands.map((b) => {
+                const selected = brand === b;
+                return (
+                  <button
+                    key={b}
+                    type="button"
+                    onClick={() => {
+                      setBrand(b);
+                      setErrors((prev) => ({ ...prev, brand: undefined }));
+                    }}
+                    aria-pressed={selected}
+                    className={`h-10 px-4 rounded-full text-xs sm:text-[13px] font-semibold border transition-all duration-150 cursor-pointer whitespace-nowrap ${
+                      selected
+                        ? 'bg-[#E5F73B] text-[#09090B] border-[#E5F73B] shadow-xs'
+                        : 'fl-nested text-zinc-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-white/20 hover:text-zinc-950 dark:hover:text-white'
+                    }`}
+                  >
+                    {b}
+                  </button>
+                );
+              })}
+
+              {!addingBrand ? (
+                <button
+                  type="button"
+                  onClick={() => setAddingBrand(true)}
+                  className="h-10 px-4 rounded-full text-xs sm:text-[13px] font-semibold border border-dashed border-zinc-300 dark:border-white/20 text-zinc-600 dark:text-zinc-300 hover:border-zinc-900 dark:hover:border-[#E5F73B] hover:text-zinc-950 dark:hover:text-[#E5F73B] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Add Brand</span>
+                </button>
+              ) : (
+                <div className="inline-flex items-center gap-1.5 p-1 rounded-full fl-nested border-zinc-400 dark:border-[#E5F73B]/60">
+                  <input
+                    type="text"
+                    value={newBrandName}
+                    onChange={(e) => setNewBrandName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleSaveNewBrand();
+                      } else if (e.key === 'Escape') {
+                        setAddingBrand(false);
+                        setNewBrandName('');
+                      }
+                    }}
+                    placeholder="New platform..."
+                    aria-label="New brand name"
+                    autoFocus
+                    maxLength={24}
+                    className="h-8 w-36 bg-transparent px-3 text-xs font-medium text-zinc-950 dark:text-white focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveNewBrand()}
+                    aria-label="Save new brand"
+                    className="w-8 h-8 rounded-full bg-[#E5F73B] text-[#09090B] flex items-center justify-center hover:bg-[#D8EB2B] cursor-pointer"
+                  >
+                    <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddingBrand(false);
+                      setNewBrandName('');
+                    }}
+                    aria-label="Cancel adding brand"
+                    className="w-8 h-8 rounded-full text-zinc-500 hover:text-zinc-950 dark:hover:text-white flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Show Input with Smart Autocomplete */}
+          <div className="relative space-y-2">
+            <div className="flex items-center justify-between">
+              <label
+                htmlFor="worklog-show"
+                className="text-xs font-bold text-zinc-500 dark:text-zinc-400 tracking-wide"
+              >
+                Show
+              </label>
+              {errors.show && (
+                <span role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
+                  {errors.show}
+                </span>
+              )}
+            </div>
+
+            <input
+              id="worklog-show"
+              type="text"
+              value={show}
+              onFocus={() => setShowDropdownOpen(true)}
+              onBlur={() => {
+                window.setTimeout(() => setShowDropdownOpen(false), 150);
+              }}
+              onChange={(e) => {
+                setShow(e.target.value);
+                setShowDropdownOpen(true);
+                setErrors((prev) => ({ ...prev, show: undefined }));
+              }}
+              placeholder="e.g., Rahasya Nagar, Mahabharat AI..."
+              autoComplete="off"
+              className={`w-full h-12 px-4 rounded-2xl fl-nested text-sm font-semibold text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none transition-colors ${
+                errors.show
+                  ? 'border-red-500 focus:border-red-500'
+                  : 'focus:border-zinc-900 dark:focus:border-[#E5F73B]'
+              }`}
+            />
+
+            {showDropdownOpen && showSuggestions.length > 0 && (
+              <div
+                role="listbox"
+                aria-label="Previously logged shows"
+                className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 rounded-2xl bg-white dark:bg-[#19191F] border border-zinc-200 dark:border-white/12 shadow-xl p-1.5 space-y-0.5"
+              >
+                <div className="px-3 py-1 text-[11px] font-medium text-zinc-400">
+                  Recent shows {brand ? `· ${brand} prioritized` : ''}
+                </div>
+                {showSuggestions.map((suggestion) => (
+                  <button
+                    key={suggestion}
+                    type="button"
+                    role="option"
+                    aria-selected={show.toLowerCase() === suggestion.toLowerCase()}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      setShow(suggestion);
+                      setShowDropdownOpen(false);
+                      setErrors((prev) => ({ ...prev, show: undefined }));
+                    }}
+                    className="w-full text-left px-3 py-2.5 rounded-xl text-sm font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-white/[0.06] hover:text-zinc-950 dark:hover:text-[#E5F73B] transition-colors cursor-pointer"
+                  >
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* 4. EPISODE NO. & DURATION (MULTI-EPISODE DYNAMIC BUILDER) */}
+        <section className="fl-card p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-xs font-bold text-zinc-500 dark:text-zinc-400 tracking-wide">
+                Episodes &amp; Durations
+              </h2>
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-500 mt-0.5">
+                Log 1 episode or stack multiple episodes with separate MIN : SEC durations
+              </p>
+            </div>
+            {errors.episodes && (
+              <span role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
+                {errors.episodes}
+              </span>
+            )}
+          </div>
+
+          <div data-testid="episode-builder-rows" className="space-y-3">
+            {episodeRows.map((row, index) => (
+              <div
+                key={row.id}
+                className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-white/[0.025] border border-zinc-200/80 dark:border-white/[0.06] flex flex-col sm:flex-row sm:items-center gap-3"
+              >
+                {/* Episode No. */}
+                <div className="flex-1 min-w-0">
+                  <label
+                    htmlFor={`ep-no-${row.id}`}
+                    className="block text-[10px] font-bold text-zinc-500 dark:text-zinc-400 mb-1"
+                  >
+                    Episode {index + 1} No.
+                  </label>
+                  <input
+                    id={`ep-no-${row.id}`}
+                    type="text"
+                    value={row.episodeNo}
+                    onChange={(e) => updateEpisodeRow(row.id, { episodeNo: e.target.value })}
+                    placeholder={index === 0 ? 'e.g., Ep 14' : 'e.g., Ep 15'}
+                    className="w-full h-11 px-3.5 rounded-xl fl-nested font-mono text-sm font-semibold text-zinc-950 dark:text-white placeholder:font-sans placeholder:font-normal placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
+                  />
+                </div>
+
+                {/* Duration MIN : SEC */}
+                <div className="flex items-end gap-2 shrink-0">
+                  <div className="w-[82px]">
+                    <label
+                      htmlFor={`ep-min-${row.id}`}
+                      className="block text-center text-[10px] font-mono font-semibold text-zinc-500 dark:text-zinc-400 mb-1"
+                    >
+                      MIN
+                    </label>
+                    <input
+                      id={`ep-min-${row.id}`}
+                      type="number"
+                      min={0}
+                      max={999}
+                      inputMode="numeric"
+                      value={row.durationMin}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        updateEpisodeRow(row.id, {
+                          durationMin:
+                            v === '' ? '' : String(clampMinutes(Number.parseInt(v, 10))),
+                        });
+                      }}
+                      placeholder="00"
+                      aria-label={`Episode ${index + 1} minutes`}
+                      className="w-full h-11 px-2 rounded-xl fl-nested text-center font-mono text-lg font-bold tabular-nums text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
+                    />
+                  </div>
+
+                  <span className="font-mono text-xl font-bold text-zinc-400 dark:text-zinc-500 pb-2">
+                    :
+                  </span>
+
+                  <div className="w-[82px]">
+                    <label
+                      htmlFor={`ep-sec-${row.id}`}
+                      className="block text-center text-[10px] font-mono font-semibold text-zinc-500 dark:text-zinc-400 mb-1"
+                    >
+                      SEC
+                    </label>
+                    <input
+                      id={`ep-sec-${row.id}`}
+                      type="number"
+                      min={0}
+                      max={59}
+                      inputMode="numeric"
+                      value={row.durationSec}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        updateEpisodeRow(row.id, {
+                          durationSec:
+                            v === '' ? '' : String(clampSeconds(Number.parseInt(v, 10))),
+                        });
+                      }}
+                      placeholder="00"
+                      aria-label={`Episode ${index + 1} seconds`}
+                      className="w-full h-11 px-2 rounded-xl fl-nested text-center font-mono text-lg font-bold tabular-nums text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
+                    />
+                  </div>
+
+                  {episodeRows.length >= 2 && (
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveEpisodeRow(row.id)}
+                      aria-label={`Remove episode row ${index + 1}`}
+                      className="w-11 h-11 rounded-xl fl-nested hover:border-red-500/40 hover:bg-red-500/10 text-zinc-500 hover:text-red-600 dark:hover:text-red-400 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* + Add Another Episode Button */}
+          <button
+            type="button"
+            onClick={handleAddEpisodeRow}
+            className="h-10 px-4 rounded-full border border-dashed border-zinc-300 dark:border-white/20 hover:border-zinc-900 dark:hover:border-[#E5F73B] text-zinc-700 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-[#E5F73B] text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+          >
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            <span>Add Another Episode</span>
+          </button>
+
+          {/* LIVE TOTAL DURATION FOOTER BAR */}
+          <div className="pt-4 mt-1 border-t border-zinc-200/80 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex items-center gap-2.5">
+              <span className="w-8 h-8 rounded-full bg-[#111114] dark:bg-[#E5F73B]/15 text-[#E5F73B] flex items-center justify-center shrink-0">
+                <Clock className="w-4 h-4" aria-hidden="true" />
+              </span>
+              <div className="flex flex-wrap items-baseline gap-2">
+                <span className="text-xs font-semibold text-zinc-600 dark:text-zinc-400">
+                  Entry Total:
+                </span>
+                <span
+                  data-testid="entry-total-duration"
+                  className="font-mono text-base sm:text-lg font-bold text-zinc-950 dark:text-[#E5F73B] tabular-nums"
+                >
+                  {formatShortDuration(entryTotalSeconds)}
+                </span>
+                <span className="font-mono text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                  ({episodeRows.length}{' '}
+                  {episodeRows.length === 1 ? 'Episode' : 'Episodes'})
+                </span>
+              </div>
+            </div>
+
+            {existingDaySummary.logCount > 0 && (
+              <div
+                data-testid="full-day-total-preview"
+                className="text-xs font-mono text-zinc-600 dark:text-zinc-400 tabular-nums"
+              >
+                Full Day Total ({formatShortDayLabel(date)}):{' '}
+                <span className="font-bold text-zinc-950 dark:text-white">
+                  {formatShortDuration(combinedFullDaySeconds)}
+                </span>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* 5. CREATIVE & REVISION FREE-TEXT FIELDS (STRICTLY WRITABLE TEXT INPUTS) */}
+        <section className="fl-card p-5 space-y-4">
+          <div>
+            <h2 className="text-xs font-bold text-zinc-500 dark:text-zinc-400 tracking-wide">
+              Creative &amp; Revision Notes
+            </h2>
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-500 mt-0.5">
+              All fields below are optional free-text logs for your production history &amp; reports
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label
+                htmlFor="worklog-creations"
+                className="block text-xs font-bold text-emerald-700 dark:text-emerald-300"
+              >
+                Creations
+              </label>
+              <textarea
+                id="worklog-creations"
+                rows={2}
+                value={creations}
+                onChange={(e) => {
+                  setCreations(e.target.value);
+                  setErrors((prev) => ({ ...prev, episodes: undefined }));
+                }}
+                placeholder="What did you create? e.g., 3 AI character scenes, intro hook, lip-sync pass..."
+                className="w-full p-3.5 rounded-2xl fl-nested text-sm leading-relaxed text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] resize-y transition-colors"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="worklog-corrections"
+                className="block text-xs font-bold text-amber-700 dark:text-amber-300"
+              >
+                Corrections
+              </label>
+              <textarea
+                id="worklog-corrections"
+                rows={2}
+                value={corrections}
+                onChange={(e) => {
+                  setCorrections(e.target.value);
+                  setErrors((prev) => ({ ...prev, episodes: undefined }));
+                }}
+                placeholder="Regular edits or fixes made..."
+                className="w-full p-3.5 rounded-2xl fl-nested text-sm leading-relaxed text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] resize-y transition-colors"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="worklog-extra-corrections"
+                className="block text-xs font-bold text-rose-700 dark:text-rose-300"
+              >
+                Extra Corrections
+              </label>
+              <textarea
+                id="worklog-extra-corrections"
+                rows={2}
+                value={extraCorrections}
+                onChange={(e) => {
+                  setExtraCorrections(e.target.value);
+                  setErrors((prev) => ({ ...prev, episodes: undefined }));
+                }}
+                placeholder="Extra client revisions or re-renders..."
+                className="w-full p-3.5 rounded-2xl fl-nested text-sm leading-relaxed text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] resize-y transition-colors"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="worklog-description"
+                className="block text-xs font-bold text-zinc-600 dark:text-zinc-300"
+              >
+                Description
+              </label>
+              <textarea
+                id="worklog-description"
+                rows={2}
+                value={description}
+                onChange={(e) => {
+                  setDescription(e.target.value);
+                  setErrors((prev) => ({ ...prev, episodes: undefined }));
+                }}
+                placeholder="Overall workflow notes, AI tools used, remarks..."
+                className="w-full p-3.5 rounded-2xl fl-nested text-sm leading-relaxed text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] resize-y transition-colors"
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* 6. PRIMARY ACTION CTA */}
+        <div className="pt-2">
+          <SignaturePillButton
+            type="submit"
+            label={editingLog ? 'Update Work Log' : 'Save Work Log'}
+            icon="arrow"
+            disabled={submitting}
+          />
+        </div>
+      </form>
+    </div>
+  );
+};

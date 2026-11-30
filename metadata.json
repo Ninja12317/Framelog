@@ -1,0 +1,6 @@
+{
+  "name": "FrameLog",
+  "description": "Dedicated episode output, duration, and revision tracker PWA for AI video creators producing episodic shows.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
