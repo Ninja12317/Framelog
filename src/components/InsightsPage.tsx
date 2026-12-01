@@ -482,16 +482,12 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
             <button
               type="button"
               onClick={onOpenReminderSettings}
-              aria-label="Daily streak reminder settings"
-              title={
-                settings.reminderEnabled
-                  ? 'Daily streak reminder active'
-                  : 'Set up daily streak reminder'
-              }
+              aria-label="Notification settings"
+              title="Notification settings"
               className="relative w-10 h-10 rounded-full fl-nested hover:border-zinc-400 dark:hover:border-[#E5F73B]/60 text-zinc-800 dark:text-zinc-200 inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
             >
               <Bell className="w-4 h-4" aria-hidden="true" />
-              {settings.reminderEnabled && (
+              {(settings.pushEnabled || settings.reminderEnabled) && (
                 <span
                   aria-hidden="true"
                   className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[#E5F73B] ring-2 ring-white dark:ring-[#1D1D23]"

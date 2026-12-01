@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   Bell,
   BellRing,
-  CheckCircle2,
   Clock,
   FileSpreadsheet,
   Globe,
@@ -11,7 +10,6 @@ import {
   Moon,
   Play,
   Plus,
-  Send,
   Sparkles,
   Sun,
   X,
@@ -27,10 +25,8 @@ import {
   requestNotificationPermission,
   type NotificationPermissionState,
 } from '../services/reminderService';
-import { isPushConfigReady } from '../services/pushService';
 import {
   DEFAULT_REMINDER_TIME,
-  formatReminderTime12h,
   normalizeReminderTime,
 } from '../utils/reminderLogic';
 import { PWAInstallAction } from './NavigationShell';
@@ -41,16 +37,12 @@ interface ProfileSettingsDrawerProps {
   userEmail?: string;
   userPhotoURL?: string;
   logs: WorkLog[];
-  hasLoggedToday: boolean;
-  dailyStreak: number;
   focusSection?: 'reminder' | null;
   onClose: () => void;
   onSaveSettings: (patch: Partial<UserProfileSettings>) => Promise<void>;
   onTogglePushNotifications: (enable: boolean) => Promise<{ ok: boolean; message?: string }>;
   onUpdateReminder: (patch: { reminderEnabled: boolean; reminderTime: string }) => Promise<void>;
   onUpdateFunNudges: (patch: { funNudgesEnabled: boolean; funNudgeCount: 4 | 5 }) => Promise<void>;
-  onSendTestBackgroundPush: () => Promise<{ ok: boolean; message: string }>;
-  onNotify: (message: string) => void;
   onToggleTheme: () => Promise<void>;
   onOpenLandingPage: () => void;
   onReplayIntro: () => void;
@@ -65,15 +57,12 @@ export const ProfileSettingsDrawer: React.FC<ProfileSettingsDrawerProps> = ({
   userEmail,
   userPhotoURL,
   logs,
-  hasLoggedToday,
   focusSection,
   onClose,
   onSaveSettings,
   onTogglePushNotifications,
   onUpdateReminder,
   onUpdateFunNudges,
-  onSendTestBackgroundPush,
-  onNotify,
   onToggleTheme,
   onOpenLandingPage,
   onReplayIntro,
@@ -104,13 +93,11 @@ export const ProfileSettingsDrawer: React.FC<ProfileSettingsDrawerProps> = ({
   );
   const [pushBusy, setPushBusy] = useState(false);
   const [reminderBusy, setReminderBusy] = useState(false);
-  const [testingPush, setTestingPush] = useState(false);
   const [confirmResetLogs, setConfirmResetLogs] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
 
   const reminderSectionRef = useRef<HTMLElement | null>(null);
-  const vapidConfigured = useMemo(() => isPushConfigReady(), []);
 
   const effectivePhoto = userPhotoURL || settings.photoURL || '';
   const effectiveEmail = userEmail || settings.email || '';
@@ -209,18 +196,6 @@ export const ProfileSettingsDrawer: React.FC<ProfileSettingsDrawerProps> = ({
     if (count === funNudgeCount) return;
     setFunNudgeCount(count);
     await onUpdateFunNudges({ funNudgesEnabled, funNudgeCount: count });
-  };
-
-  const handleSendTestPush = async () => {
-    if (testingPush) return;
-    setTestingPush(true);
-    try {
-      const res = await onSendTestBackgroundPush();
-      setNotifPermission(getNotificationPermissionState());
-      onNotify(res.message);
-    } finally {
-      setTestingPush(false);
-    }
   };
 
   const handleAddBrandLocal = () => {
@@ -506,20 +481,20 @@ export const ProfileSettingsDrawer: React.FC<ProfileSettingsDrawerProps> = ({
             </button>
           </form>
 
-          {/* 3.5 Background Push & Creator Notifications */}
+          {/* 3.5 Notifications */}
           <section
             id="daily-streak-reminder-section"
             ref={reminderSectionRef}
             className="pt-4 border-t border-zinc-200/80 dark:border-white/[0.08] space-y-3"
           >
             <h3 className="text-xs font-bold text-zinc-500 dark:text-zinc-400 tracking-wide">
-              Background Push &amp; Nudges
+              Notifications
             </h3>
 
             <div className="rounded-[24px] p-4 sm:p-5 bg-zinc-50 dark:bg-gradient-to-b dark:from-[#1B1B20] dark:to-[#131316] border border-zinc-200/90 dark:border-white/[0.08] space-y-4">
-              {/* 1. Master Background Push Toggle */}
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-3 min-w-0">
+              {/* 1. Master Notifications Toggle */}
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
                   <div className="w-10 h-10 rounded-2xl bg-[#111114] dark:bg-[#E5F73B]/12 text-[#E5F73B] border border-zinc-800 dark:border-[#E5F73B]/25 flex items-center justify-center shrink-0">
                     {pushEnabled ? (
                       <BellRing className="w-4 h-4" aria-hidden="true" />
@@ -529,10 +504,10 @@ export const ProfileSettingsDrawer: React.FC<ProfileSettingsDrawerProps> = ({
                   </div>
                   <div className="min-w-0">
                     <h4 className="text-sm font-bold text-zinc-950 dark:text-white">
-                      Enable Background Notifications
+                      Notifications
                     </h4>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
-                      Delivers real alerts on Android PWA, APK &amp; desktop even when locked or closed.
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                      Stay on track with reminders and updates
                     </p>
                   </div>
                 </div>
@@ -541,8 +516,8 @@ export const ProfileSettingsDrawer: React.FC<ProfileSettingsDrawerProps> = ({
                   type="button"
                   role="switch"
                   aria-checked={pushEnabled}
-                  aria-label="Enable Background Notifications"
-                  disabled={pushBusy || notifPermission === 'unsupported'}
+                  aria-label="Enable notifications"
+                  disabled={pushBusy}
                   onClick={() => void handleToggleMasterPush()}
                   className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors cursor-pointer disabled:opacity-50 ${
                     pushEnabled
@@ -560,43 +535,26 @@ export const ProfileSettingsDrawer: React.FC<ProfileSettingsDrawerProps> = ({
                 </button>
               </div>
 
-              {/* Permission Denied / Unsupported / Missing VAPID Inline Hints */}
+              {/* Brief Notice ONLY if permission is explicitly blocked */}
               {notifPermission === 'denied' && (
-                <div className="rounded-2xl p-3 bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-300 leading-relaxed">
-                  Notifications are blocked for FrameLog. Open browser site settings or Android App Info → Notifications to allow alerts, then toggle back on.
-                </div>
-              )}
-
-              {notifPermission === 'unsupported' && (
-                <div className="rounded-2xl p-3 fl-nested text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
-                  This browser does not support background push notifications. Install FrameLog on Android or desktop Chrome to receive alerts.
-                </div>
-              )}
-
-              {!vapidConfigured && notifPermission !== 'unsupported' && (
-                <div className="rounded-2xl p-3 fl-nested text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
-                  Add <span className="font-mono text-zinc-900 dark:text-zinc-200">VITE_FIREBASE_VAPID_KEY</span> in Vercel environment variables to activate live FCM push tokens.
-                </div>
+                <p className="rounded-2xl px-3.5 py-2.5 bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-300">
+                  Notifications are blocked in your device settings
+                </p>
               )}
 
               {/* 2. Daily Streak Reminder */}
               <div className="pt-3.5 border-t border-zinc-200/80 dark:border-white/[0.07] space-y-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h4 className="text-xs font-bold text-zinc-950 dark:text-white">
-                      Daily Streak Reminder
-                    </h4>
-                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
-                      Fires only if you haven&apos;t logged any episode yet that day.
-                    </p>
-                  </div>
+                <div className="flex items-center justify-between gap-3">
+                  <h4 className="text-xs font-bold text-zinc-950 dark:text-white">
+                    Daily Streak Reminder
+                  </h4>
 
                   <button
                     type="button"
                     role="switch"
                     aria-checked={reminderEnabled}
                     aria-label="Enable daily streak reminder"
-                    disabled={reminderBusy || notifPermission === 'unsupported'}
+                    disabled={reminderBusy}
                     onClick={() => void handleToggleReminder()}
                     className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer disabled:opacity-50 ${
                       reminderEnabled
@@ -614,34 +572,12 @@ export const ProfileSettingsDrawer: React.FC<ProfileSettingsDrawerProps> = ({
                   </button>
                 </div>
 
-                {/* Live Streak Status */}
-                <div className="flex flex-wrap items-center gap-2">
-                  {reminderEnabled && hasLoggedToday ? (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/12 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold">
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>Today logged ✓ — Streak alert paused until tomorrow</span>
-                    </span>
-                  ) : reminderEnabled ? (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#111114] dark:bg-[#E5F73B]/15 text-[#E5F73B] border border-zinc-800 dark:border-[#E5F73B]/30 text-[11px] font-semibold">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#E5F73B] animate-pulse shrink-0" aria-hidden="true" />
-                      <span>
-                        Active • Checks at {formatReminderTime12h(reminderTime)} IST if unlogged
-                      </span>
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full fl-nested text-zinc-600 dark:text-zinc-400 text-[11px] font-semibold">
-                      <span>Off • Default check-in at {formatReminderTime12h(reminderTime)} IST</span>
-                    </span>
-                  )}
-                </div>
-
-                {/* Reminder Time Picker */}
                 <div>
                   <label
                     htmlFor="settings-reminder-time"
                     className="block text-[11px] uppercase tracking-wider font-semibold text-zinc-500 dark:text-zinc-400 mb-1"
                   >
-                    Streak Check Time (IST)
+                    Reminder Time
                   </label>
                   <div className="relative">
                     <Clock
@@ -659,29 +595,24 @@ export const ProfileSettingsDrawer: React.FC<ProfileSettingsDrawerProps> = ({
                 </div>
               </div>
 
-              {/* 3. Daily Fun Creator Nudges */}
+              {/* 3. Daily Creator Nudges */}
               <div className="pt-3.5 border-t border-zinc-200/80 dark:border-white/[0.07] space-y-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-2.5 min-w-0">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 min-w-0">
                     <Sparkles
-                      className="w-4 h-4 text-[#7A8700] dark:text-[#E5F73B] mt-0.5 shrink-0"
+                      className="w-4 h-4 text-[#5C6600] dark:text-[#E5F73B] shrink-0"
                       aria-hidden="true"
                     />
-                    <div className="min-w-0">
-                      <h4 className="text-xs font-bold text-zinc-950 dark:text-white">
-                        Daily Fun Creator Nudges
-                      </h4>
-                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
-                        Witty editor jokes, quotes &amp; workflow nudges (morning, afternoon, evening, night).
-                      </p>
-                    </div>
+                    <h4 className="text-xs font-bold text-zinc-950 dark:text-white">
+                      Daily Creator Nudges
+                    </h4>
                   </div>
 
                   <button
                     type="button"
                     role="switch"
                     aria-checked={funNudgesEnabled}
-                    aria-label="Enable daily fun creator nudges"
+                    aria-label="Enable daily creator nudges"
                     onClick={() => void handleToggleFunNudges()}
                     className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
                       funNudgesEnabled
@@ -699,14 +630,13 @@ export const ProfileSettingsDrawer: React.FC<ProfileSettingsDrawerProps> = ({
                   </button>
                 </div>
 
-                {/* Compact Frequency Selector (4x / day or 5x / day) */}
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">
-                    Daily Frequency
+                    Frequency
                   </span>
                   <div
                     role="group"
-                    aria-label="Daily fun creator nudge frequency"
+                    aria-label="Daily creator nudge frequency"
                     className="inline-flex items-center p-1 rounded-full fl-nested gap-1"
                   >
                     {([4, 5] as const).map((count) => {
@@ -730,19 +660,6 @@ export const ProfileSettingsDrawer: React.FC<ProfileSettingsDrawerProps> = ({
                     })}
                   </div>
                 </div>
-              </div>
-
-              {/* 4. Live FCM Test Background Push Button */}
-              <div className="pt-3.5 border-t border-zinc-200/80 dark:border-white/[0.07]">
-                <button
-                  type="button"
-                  disabled={testingPush || notifPermission === 'unsupported'}
-                  onClick={() => void handleSendTestPush()}
-                  className="w-full h-11 px-4 rounded-full bg-[#111114] dark:bg-[#1E1E26] hover:bg-zinc-800 dark:hover:bg-[#272732] text-white border border-zinc-800 dark:border-[#E5F73B]/30 text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  <Send className="w-3.5 h-3.5 text-[#E5F73B]" aria-hidden="true" />
-                  <span>{testingPush ? 'Sending Live Push...' : 'Send Test Background Push'}</span>
-                </button>
               </div>
             </div>
           </section>

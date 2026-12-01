@@ -109,7 +109,7 @@ export async function enablePushNotifications(uid: string): Promise<PushEnableRe
     return {
       ok: false,
       reason: 'unsupported',
-      message: 'Background push notifications are not supported in this browser.',
+      message: 'Notifications are unavailable on this device.',
     };
   }
 
@@ -118,7 +118,7 @@ export async function enablePushNotifications(uid: string): Promise<PushEnableRe
     return {
       ok: false,
       reason: 'unsupported',
-      message: 'Push messaging is unavailable on this browser. Install FrameLog on Android or desktop Chrome.',
+      message: 'Notifications are unavailable on this device.',
     };
   }
 
@@ -127,7 +127,7 @@ export async function enablePushNotifications(uid: string): Promise<PushEnableRe
     return {
       ok: false,
       reason: 'missing_vapid',
-      message: 'Push key (VITE_FIREBASE_VAPID_KEY) is not configured yet in environment settings.',
+      message: 'Notifications are currently unavailable.',
     };
   }
 
@@ -144,7 +144,7 @@ export async function enablePushNotifications(uid: string): Promise<PushEnableRe
     return {
       ok: false,
       reason: 'denied',
-      message: 'Notifications are blocked. Allow alerts in browser or Android app settings.',
+      message: 'Notifications are blocked in your device settings.',
     };
   }
 
@@ -153,7 +153,7 @@ export async function enablePushNotifications(uid: string): Promise<PushEnableRe
     return {
       ok: false,
       reason: 'sw_error',
-      message: 'Could not activate the FrameLog service worker. Reload and try again.',
+      message: 'Could not enable notifications right now. Please try again.',
     };
   }
 
@@ -167,7 +167,7 @@ export async function enablePushNotifications(uid: string): Promise<PushEnableRe
       return {
         ok: false,
         reason: 'token_error',
-        message: 'Could not generate a device push token. Please try again.',
+        message: 'Could not enable notifications right now. Please try again.',
       };
     }
 
@@ -194,17 +194,13 @@ export async function enablePushNotifications(uid: string): Promise<PushEnableRe
       ok: true,
       token,
       tokenHash,
-      message: 'Background push notifications enabled for this device.',
+      message: 'Notifications enabled.',
     };
-  } catch (err) {
-    const detail =
-      err instanceof Error && err.message
-        ? err.message
-        : 'Could not register this device for push notifications.';
+  } catch {
     return {
       ok: false,
       reason: 'token_error',
-      message: detail,
+      message: 'Could not enable notifications right now. Please try again.',
     };
   }
 }

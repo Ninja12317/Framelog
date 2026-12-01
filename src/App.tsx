@@ -19,7 +19,6 @@ import {
 import {
   disablePushNotifications,
   enablePushNotifications,
-  sendRealTestPush,
   subscribeToForegroundMessages,
   type ForegroundPushMessage,
 } from './services/pushService';
@@ -517,7 +516,7 @@ export default function App() {
     enable: boolean
   ): Promise<{ ok: boolean; message?: string }> => {
     if (!user) {
-      return { ok: false, message: 'Sign in to enable background push notifications.' };
+      return { ok: false, message: 'Sign in to manage notifications.' };
     }
 
     if (enable) {
@@ -535,10 +534,10 @@ export default function App() {
     try {
       await disablePushNotifications(user.uid);
       setSettings((prev) => ({ ...prev, pushEnabled: false }));
-      showToast('Background notifications turned off for this device.');
+      showToast('Notifications turned off.');
       return { ok: true };
     } catch {
-      showToast('Could not disable push notifications right now.');
+      showToast('Could not update notifications right now.');
       return { ok: false };
     }
   };
@@ -557,28 +556,12 @@ export default function App() {
       await firestoreService.updateUserSettings(user.uid, patch);
       showToast(
         patch.funNudgesEnabled
-          ? `Fun creator nudges active (${patch.funNudgeCount}x / day).`
-          : 'Fun creator nudges paused.'
+          ? `Creator nudges set to ${patch.funNudgeCount}x / day.`
+          : 'Creator nudges turned off.'
       );
     } catch {
       showToast('Could not save nudge preferences right now.');
     }
-  };
-
-  const handleSendTestBackgroundPush = async (): Promise<{ ok: boolean; message: string }> => {
-    if (!user) {
-      return { ok: false, message: 'Sign in to send a live test push.' };
-    }
-    if (!settings.pushEnabled) {
-      const enabled = await handleTogglePushNotifications(true);
-      if (!enabled.ok) {
-        return {
-          ok: false,
-          message: enabled.message || 'Enable Background Notifications first to register this device.',
-        };
-      }
-    }
-    return sendRealTestPush(user);
   };
 
   const handleOpenForegroundPush = (url: string) => {
@@ -902,8 +885,6 @@ export default function App() {
             userEmail={user.email ?? undefined}
             userPhotoURL={user.photoURL ?? undefined}
             logs={logs}
-            hasLoggedToday={hasLoggedToday}
-            dailyStreak={dailyStreak}
             focusSection={profileFocusSection}
             onClose={() => {
               setProfileOpen(false);
@@ -913,8 +894,6 @@ export default function App() {
             onTogglePushNotifications={handleTogglePushNotifications}
             onUpdateReminder={handleUpdateReminder}
             onUpdateFunNudges={handleUpdateFunNudges}
-            onSendTestBackgroundPush={handleSendTestBackgroundPush}
-            onNotify={showToast}
             onToggleTheme={handleToggleTheme}
             onOpenLandingPage={handleOpenLandingPage}
             onReplayIntro={handleReplayIntro}
