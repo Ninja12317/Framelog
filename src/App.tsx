@@ -20,6 +20,7 @@ import {
 } from './utils/metrics';
 import { useDynamicBrandFavicon } from './components/BrandLogo';
 import { AppSplashLoader } from './components/AppSplashLoader';
+import { IntroSlides } from './components/IntroSlides';
 import { LandingPage } from './components/LandingPage';
 import { AuthPage } from './components/AuthPage';
 import { NavigationShell } from './components/NavigationShell';
@@ -32,6 +33,23 @@ import { ExportModal } from './components/ExportModal';
 import { DeleteConfirmModal, ToastBanner } from './components/Modals';
 
 const THEME_PREF_KEY = 'framelog_theme';
+const INTRO_SEEN_KEY = 'framelog_intro_seen';
+
+function hasSeenIntro(): boolean {
+  try {
+    return window.localStorage.getItem(INTRO_SEEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markIntroSeen(): void {
+  try {
+    window.localStorage.setItem(INTRO_SEEN_KEY, '1');
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 function readStoredTheme(): ThemeMode {
   try {
@@ -104,10 +122,13 @@ export default function App() {
   const [showSplash, setShowSplash] = useState(!skipIntroOnStart);
   const [splashKey, setSplashKey] = useState(0);
 
-  // Public screen state when logged out ('landing' | 'auth')
-  const [publicScreen, setPublicScreen] = useState<'landing' | 'auth'>('landing');
-  // Authenticated user voluntarily previewing Landing Page from Profile Settings
+  // Public screen state when logged out ('intro' on first visit, 'landing' on repeat visits, or 'auth')
+  const [publicScreen, setPublicScreen] = useState<'intro' | 'landing' | 'auth'>(() =>
+    hasSeenIntro() ? 'landing' : 'intro'
+  );
+  // Authenticated user voluntarily previewing Landing Page or Product Tour
   const [viewingLanding, setViewingLanding] = useState(false);
+  const [viewingIntroOverlay, setViewingIntroOverlay] = useState(false);
 
   const [theme, setTheme] = useState<ThemeMode>(() => readStoredTheme());
   const [logs, setLogs] = useState<WorkLog[]>([]);
@@ -254,7 +275,28 @@ export default function App() {
     if (user) {
       setViewingLanding(false);
     } else {
+      markIntroSeen();
       setPublicScreen('auth');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleCompleteIntro = () => {
+    markIntroSeen();
+    if (user) {
+      setViewingIntroOverlay(false);
+      setViewingLanding(false);
+    } else {
+      setPublicScreen('auth');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenIntroTour = () => {
+    if (user) {
+      setViewingIntroOverlay(true);
+    } else {
+      setPublicScreen('intro');
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -452,27 +494,43 @@ export default function App() {
       )}
 
       {!user ? (
-        publicScreen === 'auth' ? (
+        publicScreen === 'intro' ? (
+          <IntroSlides
+            theme={theme}
+            onToggleTheme={() => void handleToggleTheme()}
+            onComplete={handleCompleteIntro}
+          />
+        ) : publicScreen === 'auth' ? (
           <AuthPage
             theme={theme}
             onToggleTheme={() => void handleToggleTheme()}
             onBackToLanding={() => {
+              markIntroSeen();
               setPublicScreen('landing');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
+            onOpenIntro={handleOpenIntroTour}
           />
         ) : (
           <LandingPage
             theme={theme}
             onToggleTheme={() => void handleToggleTheme()}
             onLaunchApp={handleLaunchFromLanding}
+            onOpenIntro={handleOpenIntroTour}
           />
         )
+      ) : viewingIntroOverlay ? (
+        <IntroSlides
+          theme={theme}
+          onToggleTheme={() => void handleToggleTheme()}
+          onComplete={handleCompleteIntro}
+        />
       ) : viewingLanding ? (
         <LandingPage
           theme={theme}
           onToggleTheme={() => void handleToggleTheme()}
           onLaunchApp={handleLaunchFromLanding}
+          onOpenIntro={handleOpenIntroTour}
         />
       ) : (
         <>

@@ -6,24 +6,29 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  FileSpreadsheet,
+  Flame,
   Loader2,
   Lock,
   Mail,
   Moon,
+  Play,
   Sun,
+  Timer,
   User as UserIcon,
 } from 'lucide-react';
 import type { ThemeMode } from '../types/workLog';
 import { useAuth } from '../contexts/AuthContext';
 import { mapFirebaseAuthError } from '../lib/firebase';
 import { BrandLogo } from './BrandLogo';
-import { SparkAccent } from './BrandIcons';
+import { VoltStarburst } from './BrandIcons';
 import studioHeroImg from '../assets/images/hero_studio_workstation_1796062527079.jpg';
 
 interface AuthPageProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
   onBackToLanding: () => void;
+  onOpenIntro?: () => void;
 }
 
 type AuthMode = 'signin' | 'signup' | 'reset';
@@ -68,6 +73,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   theme,
   onToggleTheme,
   onBackToLanding,
+  onOpenIntro,
 }) => {
   const { signInWithGoogle, signInWithEmail, signUpWithEmail, resetPassword } = useAuth();
 
@@ -154,388 +160,460 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   const isBusy = submitting || googleLoading;
 
   return (
-    <div className="min-h-dvh ambient-canvas text-zinc-950 dark:text-white flex flex-col lg:grid lg:grid-cols-12 overflow-x-hidden">
-      {/* LEFT BRAND ATMOSPHERE PANEL (Desktop lg+) */}
-      <aside className="hidden lg:flex lg:col-span-6 relative flex-col justify-between p-10 xl:p-14 border-r border-zinc-200/80 dark:border-white/[0.07] overflow-hidden bg-zinc-100/70 dark:bg-[#0A0A0D]">
-        {/* Ambient Orbital Rings */}
+    <div className="min-h-dvh w-full flex flex-col lg:grid lg:grid-cols-2 overflow-x-hidden bg-[#F3F4F6] dark:bg-[#08080A] text-zinc-950 dark:text-white">
+      {/* LEFT 50% (DESKTOP lg+): EDGE-TO-EDGE OBSIDIAN VISUAL BRAND SHOWCASE */}
+      <aside className="hidden lg:flex relative flex-col justify-between min-h-dvh p-10 xl:p-14 bg-[#08080A] text-white border-r border-white/[0.08] overflow-hidden">
+        {/* Monochrome Video-Editing Studio Full-Bleed Background Blend */}
+        <img
+          src={studioHeroImg}
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover grayscale contrast-125 opacity-30 scale-105"
+        />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -top-28 -left-24 w-[520px] h-[520px] rounded-full border border-zinc-900/[0.07] dark:border-white/[0.06] animate-orbit-48"
-        >
-          <span className="absolute top-12 right-16 w-2.5 h-2.5 rounded-full bg-[#E5F73B] shadow-[0_0_16px_#E5F73B]" />
-        </div>
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(circle at 50% -10%, rgba(229, 247, 59, 0.2), rgba(8, 8, 10, 0.72) 48%, rgba(8, 8, 10, 0.96) 100%)',
+          }}
+        />
+
+        {/* Rotating Concentric Orbital Atom Rings */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute top-16 left-20 w-[340px] h-[340px] rounded-full border border-dashed border-zinc-900/[0.08] dark:border-[#E5F73B]/20 animate-orbit-36"
+          className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden"
         >
-          <span className="absolute bottom-6 left-10 w-2 h-2 rounded-full bg-zinc-900/40 dark:bg-white/40" />
+          <div className="w-[540px] h-[540px] rounded-full border border-white/[0.07] animate-orbit-48 relative">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#E5F73B] shadow-[0_0_16px_#E5F73B] absolute top-14 right-14" />
+            <span className="w-2 h-2 rounded-full bg-white/50 absolute bottom-20 left-8" />
+          </div>
+          <div className="w-[380px] h-[380px] rounded-full border border-dashed border-[#E5F73B]/25 animate-orbit-36 absolute">
+            <span className="w-2 h-2 rounded-full bg-[#E5F73B] shadow-[0_0_12px_#E5F73B] absolute -top-1 left-1/2 -translate-x-1/2" />
+            <span className="w-1.5 h-1.5 rounded-full bg-white/55 absolute bottom-6 right-16" />
+          </div>
+          <div className="w-[240px] h-[240px] rounded-full border border-white/[0.08] animate-orbit-24 absolute">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#E5F73B] absolute top-8 left-4" />
+          </div>
         </div>
 
-        {/* Top Bar: Back + Logo */}
+        {/* Top-Left Brand Logo (Always Obsidian-Contrast White + Volt) */}
         <div className="relative z-10 flex items-center justify-between">
-          <BrandLogo variant="full" size="md" />
-          <button
-            type="button"
-            onClick={onBackToLanding}
-            className="h-10 px-4 rounded-full fl-nested hover:border-zinc-400 dark:hover:border-white/20 inline-flex items-center gap-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300 transition-colors cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Back to Home</span>
-          </button>
+          <div className="inline-flex items-center gap-2.5">
+            <BrandLogo variant="iconOnly" size="md" />
+            <span className="text-[20px] font-extrabold tracking-[-0.03em] leading-none text-white">
+              Frame<span className="text-[#E5F73B]">Log</span>
+            </span>
+          </div>
+
+          {onOpenIntro && (
+            <button
+              type="button"
+              onClick={onOpenIntro}
+              className="h-9 px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Play className="w-3.5 h-3.5 fill-[#E5F73B] text-[#E5F73B]" aria-hidden="true" />
+              <span>Watch Intro</span>
+            </button>
+          )}
         </div>
 
-        {/* Centerpiece Editorial Copy + Monochrome Studio Frame */}
+        {/* Centerpiece Editorial Headline + Orbital Studio Emblem */}
         <div className="relative z-10 my-auto py-8 max-w-lg">
-          <h1 className="text-4xl xl:text-[46px] font-extrabold tracking-[-0.035em] leading-[1.12] text-zinc-950 dark:text-white">
-            Your Creative Flow,
+          <h1 className="animate-stagger-1 text-4xl xl:text-[50px] font-extrabold tracking-[-0.035em] leading-[1.08] text-white">
+            Log Every Episode.
             <br />
-            <span className="relative inline-flex items-start text-zinc-950 dark:text-[#E5F73B]">
-              <span className="dark:hidden underline decoration-[#E5F73B] decoration-4 underline-offset-4">
-                Everywhere.
-              </span>
-              <span className="hidden dark:inline">Everywhere.</span>
-              <SparkAccent className="w-7 h-6 ml-1.5 mt-0.5 rotate-12 shrink-0" />
+            Own Your{' '}
+            <span className="inline-flex items-center gap-2 text-[#E5F73B]">
+              <span>Flow.</span>
+              <VoltStarburst className="w-7 h-7 xl:w-9 xl:h-9 -mt-5 shrink-0" />
             </span>
           </h1>
 
-          <p className="mt-4 text-sm xl:text-[15px] text-zinc-600 dark:text-zinc-400 leading-relaxed max-w-md">
-            Log every AI episode with exact minute-second precision, monitor your monthly target pace, and export client-ready reports for KukuFM, Story TV, and Pocket FM.
+          <p className="animate-stagger-2 mt-4 text-sm xl:text-[15px] text-zinc-400 leading-relaxed max-w-md">
+            Built for AI video creators producing episodic shows for KukuFM, Story TV, and Pocket FM — exact MIN:SEC logging, goal pacing, and instant client exports.
           </p>
 
-          {/* Monochrome Studio Atmosphere Frame */}
-          <div className="mt-8 rounded-[28px] overflow-hidden border border-zinc-200 dark:border-white/10 bg-[#111114] shadow-2xl relative group">
-            <img
-              src={studioHeroImg}
-              alt="AI episodic video editing studio workstation"
-              className="w-full h-56 xl:h-64 object-cover grayscale contrast-115 opacity-85 group-hover:scale-[1.02] transition-transform duration-500"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#08080A] via-[#08080A]/35 to-transparent" />
-            <div className="absolute bottom-4 left-4 right-4 flex items-end justify-between gap-3">
-              <div>
-                <p className="font-mono text-[11px] font-semibold text-[#E5F73B] tracking-wide">
-                  EPISODIC STUDIO WORKSPACE
-                </p>
-                <p className="text-sm font-bold text-white mt-0.5">
-                  Multi-Episode MIN:SEC · Analytics · Exports
-                </p>
-              </div>
-              <span className="px-3 py-1.5 rounded-full bg-[#151519]/90 border border-white/10 font-mono text-[11px] font-semibold text-zinc-200 tabular-nums shrink-0">
-                00:00 → 30h+
+          {/* Ambient Studio Emblem Row (Inspired by reference showcase) */}
+          <div className="animate-stagger-3 mt-10 flex items-center gap-3 flex-wrap">
+            <div className="animate-float h-11 px-4 rounded-full bg-[#141419]/90 border border-white/12 shadow-xl inline-flex items-center gap-2.5">
+              <span className="w-2 h-2 rounded-full bg-[#E5F73B] shadow-[0_0_10px_#E5F73B]" />
+              <span className="font-mono text-xs font-bold text-white tabular-nums">18h 42m</span>
+              <span className="text-xs text-zinc-400">· Monthly Flow</span>
+            </div>
+
+            <div className="animate-float-delayed h-11 pl-4 pr-2 rounded-full bg-[#141419]/90 border border-white/12 shadow-xl inline-flex items-center gap-2.5">
+              <span className="text-xs font-semibold text-zinc-200">KukuFM · Ep 14</span>
+              <span className="px-2.5 py-1 rounded-full bg-[#E5F73B] text-[#09090B] font-mono text-[11px] font-extrabold tabular-nums">
+                04:35
               </span>
             </div>
           </div>
         </div>
 
-        {/* Bottom Subtle Brand Footnote */}
-        <div className="relative z-10 flex items-center justify-between text-xs text-zinc-500">
-          <span>Built for episodic AI video creators</span>
-          <span className="font-mono tabular-nums">FrameLog</span>
+        {/* Bottom Floating Feature Highlight Pills */}
+        <div className="relative z-10 flex flex-wrap items-center gap-2.5 animate-stagger-4">
+          <span className="h-9 px-3.5 rounded-full bg-white/[0.06] border border-white/[0.1] inline-flex items-center gap-2 text-xs font-semibold text-zinc-200">
+            <Timer className="w-3.5 h-3.5 text-[#E5F73B]" aria-hidden="true" />
+            <span>Multi-Episode MIN:SEC</span>
+          </span>
+          <span className="h-9 px-3.5 rounded-full bg-white/[0.06] border border-white/[0.1] inline-flex items-center gap-2 text-xs font-semibold text-zinc-200">
+            <FileSpreadsheet className="w-3.5 h-3.5 text-[#E5F73B]" aria-hidden="true" />
+            <span>Instant A4 PDF &amp; Excel</span>
+          </span>
+          <span className="h-9 px-3.5 rounded-full bg-white/[0.06] border border-white/[0.1] inline-flex items-center gap-2 text-xs font-semibold text-zinc-200">
+            <Flame className="w-3.5 h-3.5 text-[#E5F73B]" aria-hidden="true" />
+            <span>Real-Time Streaks</span>
+          </span>
         </div>
       </aside>
 
-      {/* RIGHT AUTH FORM COLUMN (Desktop lg+ / Full Centered Studio Card Mobile) */}
-      <main className="flex-1 lg:col-span-6 flex flex-col justify-between px-4 sm:px-6 py-5 sm:py-8 lg:px-10 xl:px-14">
-        {/* Top Utility Controls */}
-        <div className="w-full max-w-md mx-auto lg:max-w-none flex items-center justify-between gap-3">
+      {/* RIGHT 50% (DESKTOP lg+) / FULL-BLEED 100dvh (MOBILE < lg): AUTH WORKSPACE */}
+      <main className="relative flex-1 min-h-dvh w-full ambient-canvas flex flex-col justify-between px-5 sm:px-8 py-5 sm:py-8 lg:px-12 xl:px-16 overflow-hidden">
+        {/* Mobile-only subtle orbital rings behind header */}
+        <div
+          aria-hidden="true"
+          className="lg:hidden pointer-events-none select-none absolute -top-24 left-1/2 -translate-x-1/2 w-[360px] h-[360px] rounded-full border border-zinc-900/[0.07] dark:border-white/[0.06] animate-orbit-48"
+        >
+          <span className="w-2 h-2 rounded-full bg-[#E5F73B] shadow-[0_0_12px_#E5F73B] absolute bottom-6 right-12" />
+        </div>
+
+        {/* Top Utility Bar */}
+        <div className="relative z-10 w-full flex items-center justify-between gap-3">
+          {/* Mobile Brand + Back */}
           <div className="flex items-center gap-2.5 lg:hidden">
             <button
               type="button"
               onClick={onBackToLanding}
               aria-label="Back to landing page"
-              className="w-10 h-10 rounded-full fl-nested flex items-center justify-center text-zinc-700 dark:text-zinc-200 hover:border-zinc-400 dark:hover:border-white/20 transition-colors cursor-pointer"
+              className="w-10 h-10 rounded-full fl-nested flex items-center justify-center text-zinc-700 dark:text-zinc-200 hover:border-zinc-400 dark:hover:border-white/25 transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
             <BrandLogo variant="full" size="sm" />
           </div>
 
-          <div className="hidden lg:block" />
-
+          {/* Desktop subtle Back to Home */}
           <button
             type="button"
-            onClick={onToggleTheme}
-            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-            title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-            className="w-10 h-10 rounded-full fl-nested flex items-center justify-center text-zinc-700 dark:text-zinc-200 hover:border-zinc-400 dark:hover:border-[#E5F73B]/50 transition-colors cursor-pointer"
+            onClick={onBackToLanding}
+            className="hidden lg:inline-flex h-10 px-4 rounded-full fl-nested hover:border-zinc-400 dark:hover:border-white/25 items-center gap-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300 transition-colors cursor-pointer"
           >
-            {theme === 'dark' ? (
-              <Sun className="w-[18px] h-[18px]" aria-hidden="true" />
-            ) : (
-              <Moon className="w-[18px] h-[18px]" aria-hidden="true" />
-            )}
+            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Back to Home</span>
           </button>
+
+          {/* Right Controls: Watch Intro (mobile) + Dark/Light Toggle */}
+          <div className="flex items-center gap-2">
+            {onOpenIntro && (
+              <button
+                type="button"
+                onClick={onOpenIntro}
+                className="lg:hidden h-10 px-3.5 rounded-full fl-nested text-xs font-semibold text-zinc-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Play className="w-3.5 h-3.5 text-[#5C6600] dark:text-[#E5F73B]" aria-hidden="true" />
+                <span>Tour</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              className="w-10 h-10 rounded-full fl-nested flex items-center justify-center text-zinc-700 dark:text-zinc-200 hover:border-zinc-400 dark:hover:border-[#E5F73B]/50 transition-colors cursor-pointer"
+            >
+              {theme === 'dark' ? (
+                <Sun className="w-[18px] h-[18px]" aria-hidden="true" />
+              ) : (
+                <Moon className="w-[18px] h-[18px]" aria-hidden="true" />
+              )}
+            </button>
+          </div>
         </div>
 
-        {/* Centered Matte Auth Card */}
-        <div className="w-full max-w-[440px] mx-auto my-auto py-6 sm:py-8">
-          <div className="fl-card rounded-[28px] p-6 sm:p-8 shadow-xl animate-panel-enter">
-            {/* Heading */}
-            <div className="mb-6">
-              <h2 className="text-2xl sm:text-[26px] font-extrabold tracking-[-0.03em] text-zinc-950 dark:text-white">
-                {mode === 'signin' && 'Welcome back'}
-                {mode === 'signup' && 'Create your studio'}
-                {mode === 'reset' && 'Reset password'}
-              </h2>
-              <p className="mt-1.5 text-sm text-zinc-600 dark:text-zinc-400">
-                {mode === 'signin' && 'Sign in to access your work logs, goals, and reports.'}
-                {mode === 'signup' && 'Start tracking episodic AI video output in seconds.'}
-                {mode === 'reset' && 'Enter your account email and we will send a reset link.'}
-              </p>
+        {/* Centered Spacious Auth Form */}
+        <div className="relative z-10 w-full max-w-[430px] mx-auto my-auto py-8">
+          <div className="animate-stagger-1 mb-7">
+            <h2 className="text-3xl sm:text-[34px] font-extrabold tracking-[-0.03em] leading-tight text-zinc-950 dark:text-white">
+              {mode === 'signin' && 'Welcome back'}
+              {mode === 'signup' && 'Create your studio'}
+              {mode === 'reset' && 'Reset password'}
+            </h2>
+            <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
+              {mode === 'signin' && 'Sign in to access your work logs, goals, and reports.'}
+              {mode === 'signup' && 'Start tracking episodic AI video output in seconds.'}
+              {mode === 'reset' && 'Enter your account email and we will send a reset link.'}
+            </p>
+          </div>
+
+          {/* Sliding-Pill Mode Switcher (Sign In | Create Account) */}
+          {mode !== 'reset' && (
+            <div
+              role="tablist"
+              aria-label="Authentication mode"
+              className="animate-stagger-2 relative grid grid-cols-2 p-1 rounded-full fl-nested mb-6"
+            >
+              <span
+                aria-hidden="true"
+                className={`pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-full bg-[#E5F73B] shadow-xs transition-transform duration-250 ease-out ${
+                  mode === 'signup' ? 'translate-x-full' : 'translate-x-0'
+                }`}
+              />
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'signin'}
+                onClick={() => switchMode('signin')}
+                className={`relative z-10 h-10 rounded-full text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
+                  mode === 'signin'
+                    ? 'text-[#09090B]'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
+                }`}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'signup'}
+                onClick={() => switchMode('signup')}
+                className={`relative z-10 h-10 rounded-full text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
+                  mode === 'signup'
+                    ? 'text-[#09090B]'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
+                }`}
+              >
+                Create Account
+              </button>
             </div>
+          )}
 
-            {/* Segmented Mode Switcher Pill (Sign In | Create Account) */}
-            {mode !== 'reset' && (
-              <div
-                role="tablist"
-                aria-label="Authentication mode"
-                className="grid grid-cols-2 p-1 rounded-full fl-nested mb-6"
+          {/* Google Sign-In Button */}
+          {mode !== 'reset' && (
+            <div className="animate-stagger-2">
+              <button
+                type="button"
+                onClick={() => void handleGoogleContinue()}
+                disabled={isBusy}
+                className="w-full h-12 px-5 rounded-full bg-white dark:bg-[#17171D] hover:bg-zinc-50 dark:hover:bg-[#1F1F27] border border-zinc-300 dark:border-white/[0.12] hover:border-zinc-400 dark:hover:border-white/25 hover:-translate-y-[1px] active:translate-y-0 active:scale-[0.99] text-zinc-950 dark:text-white text-sm font-semibold flex items-center justify-center gap-3 transition-all duration-150 cursor-pointer disabled:opacity-60 disabled:pointer-events-none shadow-sm"
               >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === 'signin'}
-                  onClick={() => switchMode('signin')}
-                  className={`h-10 rounded-full text-xs sm:text-sm font-bold transition-all cursor-pointer ${
-                    mode === 'signin'
-                      ? 'bg-[#E5F73B] text-[#09090B] shadow-xs'
-                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
-                  }`}
-                >
-                  Sign In
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === 'signup'}
-                  onClick={() => switchMode('signup')}
-                  className={`h-10 rounded-full text-xs sm:text-sm font-bold transition-all cursor-pointer ${
-                    mode === 'signup'
-                      ? 'bg-[#E5F73B] text-[#09090B] shadow-xs'
-                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
-                  }`}
-                >
-                  Create Account
-                </button>
-              </div>
-            )}
+                {googleLoading ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-zinc-500 dark:text-[#E5F73B]" />
+                ) : (
+                  <GoogleMark className="w-5 h-5 shrink-0" />
+                )}
+                <span>{googleLoading ? 'Connecting to Google...' : 'Continue with Google'}</span>
+              </button>
 
-            {/* Google Sign-In Button */}
-            {mode !== 'reset' && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => void handleGoogleContinue()}
-                  disabled={isBusy}
-                  className="w-full h-12 px-4 rounded-full bg-white dark:bg-[#1D1D23] hover:bg-zinc-50 dark:hover:bg-[#24242C] border border-zinc-300 dark:border-white/[0.12] hover:border-zinc-400 dark:hover:border-white/25 text-zinc-950 dark:text-white text-sm font-semibold flex items-center justify-center gap-3 transition-all cursor-pointer disabled:opacity-60 disabled:pointer-events-none shadow-xs"
-                >
-                  {googleLoading ? (
-                    <Loader2 className="w-4 h-4 animate-spin text-zinc-500 dark:text-[#E5F73B]" />
-                  ) : (
-                    <GoogleMark className="w-5 h-5 shrink-0" />
-                  )}
-                  <span>{googleLoading ? 'Connecting to Google...' : 'Continue with Google'}</span>
-                </button>
-
-                {/* Horizontal Hairline Divider */}
-                <div className="my-5 flex items-center gap-3">
-                  <div className="flex-1 h-px bg-zinc-200 dark:bg-white/[0.08]" />
-                  <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-                    or continue with email
-                  </span>
-                  <div className="flex-1 h-px bg-zinc-200 dark:bg-white/[0.08]" />
-                </div>
-              </>
-            )}
-
-            {/* Friendly Inline Error Alert */}
-            {errorMsg && (
-              <div
-                role="alert"
-                className="mb-4 p-3.5 rounded-2xl border border-red-500/35 bg-red-500/10 flex items-start gap-2.5 text-xs font-medium text-red-700 dark:text-red-300 animate-panel-enter"
-              >
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-500" aria-hidden="true" />
-                <span>{errorMsg}</span>
-              </div>
-            )}
-
-            {/* Password Reset Success Notice */}
-            {resetSentTo && (
-              <div
-                role="status"
-                className="mb-4 p-3.5 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 flex items-start gap-2.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 animate-panel-enter"
-              >
-                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-500" aria-hidden="true" />
-                <span>
-                  Password reset instructions were sent to <strong>{resetSentTo}</strong>. Check your inbox and spam folder.
+              {/* Horizontal Hairline Divider */}
+              <div className="my-5 flex items-center gap-3">
+                <div className="flex-1 h-px bg-zinc-200 dark:bg-white/[0.09]" />
+                <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                  or continue with email
                 </span>
+                <div className="flex-1 h-px bg-zinc-200 dark:bg-white/[0.09]" />
               </div>
-            )}
+            </div>
+          )}
 
-            {/* Email & Password Form */}
-            <form onSubmit={handleEmailSubmit} className="space-y-4" noValidate>
-              {mode === 'signup' && (
-                <div>
-                  <label
-                    htmlFor="auth-fullname"
-                    className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5"
-                  >
-                    Full Name
-                  </label>
-                  <div className="relative">
-                    <UserIcon
-                      className="w-4 h-4 text-zinc-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"
-                      aria-hidden="true"
-                    />
-                    <input
-                      id="auth-fullname"
-                      type="text"
-                      autoComplete="name"
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      placeholder="Aarav Sharma"
-                      disabled={isBusy}
-                      className="w-full h-12 pl-11 pr-4 rounded-2xl fl-nested text-sm font-medium text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
-                    />
-                  </div>
-                </div>
-              )}
+          {/* Friendly Inline Error Alert */}
+          {errorMsg && (
+            <div
+              role="alert"
+              className="mb-4 p-3.5 rounded-2xl border border-red-500/35 bg-red-500/10 flex items-start gap-2.5 text-xs font-medium text-red-700 dark:text-red-300 animate-panel-enter"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-500" aria-hidden="true" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
 
-              <div>
+          {/* Password Reset Success Notice */}
+          {resetSentTo && (
+            <div
+              role="status"
+              className="mb-4 p-3.5 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 flex items-start gap-2.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 animate-panel-enter"
+            >
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-500" aria-hidden="true" />
+              <span>
+                Password reset instructions were sent to <strong>{resetSentTo}</strong>. Check your inbox and spam folder.
+              </span>
+            </div>
+          )}
+
+          {/* Email & Password Form */}
+          <form onSubmit={handleEmailSubmit} className="animate-stagger-3 space-y-4" noValidate>
+            {mode === 'signup' && (
+              <div className="animate-panel-enter">
                 <label
-                  htmlFor="auth-email"
+                  htmlFor="auth-fullname"
                   className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5"
                 >
-                  Email Address
+                  Full Name
                 </label>
                 <div className="relative">
-                  <Mail
+                  <UserIcon
                     className="w-4 h-4 text-zinc-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"
                     aria-hidden="true"
                   />
                   <input
-                    id="auth-email"
-                    type="email"
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="creator@studio.com"
+                    id="auth-fullname"
+                    type="text"
+                    autoComplete="name"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Aarav Sharma"
                     disabled={isBusy}
-                    className="w-full h-12 pl-11 pr-4 rounded-2xl fl-nested text-sm font-medium text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
+                    className="w-full h-12 pl-11 pr-4 rounded-2xl bg-white dark:bg-[#16161C] border border-zinc-200 dark:border-white/[0.1] text-sm font-medium text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] transition-colors"
                   />
                 </div>
               </div>
+            )}
 
-              {mode !== 'reset' && (
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label
-                      htmlFor="auth-password"
-                      className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300"
-                    >
-                      Password
-                    </label>
-                    {mode === 'signin' && (
-                      <button
-                        type="button"
-                        onClick={() => switchMode('reset')}
-                        className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-[#E5F73B] transition-colors cursor-pointer"
-                      >
-                        Forgot password?
-                      </button>
-                    )}
-                  </div>
-                  <div className="relative">
-                    <Lock
-                      className="w-4 h-4 text-zinc-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"
-                      aria-hidden="true"
-                    />
-                    <input
-                      id="auth-password"
-                      type={showPassword ? 'text' : 'password'}
-                      autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder={mode === 'signup' ? 'At least 6 characters' : 'Enter your password'}
-                      disabled={isBusy}
-                      className="w-full h-12 pl-11 pr-12 rounded-2xl fl-nested text-sm font-medium text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
-                    />
+            <div>
+              <label
+                htmlFor="auth-email"
+                className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5"
+              >
+                Email Address
+              </label>
+              <div className="relative">
+                <Mail
+                  className="w-4 h-4 text-zinc-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  id="auth-email"
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="creator@studio.com"
+                  disabled={isBusy}
+                  className="w-full h-12 pl-11 pr-4 rounded-2xl bg-white dark:bg-[#16161C] border border-zinc-200 dark:border-white/[0.1] text-sm font-medium text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] transition-colors"
+                />
+              </div>
+            </div>
+
+            {mode !== 'reset' && (
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label
+                    htmlFor="auth-password"
+                    className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300"
+                  >
+                    Password
+                  </label>
+                  {mode === 'signin' && (
                     <button
                       type="button"
-                      onClick={() => setShowPassword((prev) => !prev)}
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center text-zinc-500 hover:text-zinc-900 dark:hover:text-white transition-colors cursor-pointer"
+                      onClick={() => switchMode('reset')}
+                      className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-[#E5F73B] transition-colors cursor-pointer"
                     >
-                      {showPassword ? (
-                        <EyeOff className="w-4 h-4" aria-hidden="true" />
-                      ) : (
-                        <Eye className="w-4 h-4" aria-hidden="true" />
-                      )}
+                      Forgot password?
                     </button>
-                  </div>
-
-                  {/* Password Strength Hint in Create Account */}
-                  {mode === 'signup' && password.length > 0 && (
-                    <div className="mt-2 space-y-1">
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {[1, 2, 3].map((step) => (
-                          <div
-                            key={step}
-                            className={`h-1 rounded-full transition-colors ${
-                              strength.score >= step
-                                ? strength.score === 1
-                                  ? 'bg-amber-500'
-                                  : 'bg-[#E5F73B]'
-                                : 'bg-zinc-200 dark:bg-white/10'
-                            }`}
-                          />
-                        ))}
-                      </div>
-                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400">{strength.label}</p>
-                    </div>
                   )}
                 </div>
-              )}
-
-              {/* Signature Volt Pill Submit Button */}
-              <div className="pt-2">
-                <button
-                  type="submit"
-                  disabled={isBusy}
-                  className="group w-full h-14 rounded-full bg-[#111114] dark:bg-[#1E1E24] text-white pl-6 pr-2 flex items-center justify-between border border-zinc-900/15 dark:border-white/10 shadow-lg hover:bg-[#1A1A20] dark:hover:bg-[#25252D] active:scale-[0.99] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5F73B] disabled:opacity-60 disabled:pointer-events-none cursor-pointer"
-                >
-                  <span className="text-[15px] font-semibold tracking-tight whitespace-nowrap">
-                    {mode === 'signin' && (submitting ? 'Signing In...' : 'Sign In to FrameLog')}
-                    {mode === 'signup' && (submitting ? 'Creating Account...' : 'Create Account')}
-                    {mode === 'reset' && (submitting ? 'Sending Link...' : 'Send Reset Link')}
-                  </span>
-                  <span className="w-10 h-10 rounded-full bg-[#E5F73B] group-hover:bg-[#D8EB2B] text-[#09090B] flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:translate-x-0.5">
-                    {submitting ? (
-                      <Loader2 className="w-5 h-5 animate-spin stroke-[2.5]" aria-hidden="true" />
+                <div className="relative">
+                  <Lock
+                    className="w-4 h-4 text-zinc-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id="auth-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={mode === 'signup' ? 'At least 6 characters' : 'Enter your password'}
+                    disabled={isBusy}
+                    className="w-full h-12 pl-11 pr-12 rounded-2xl bg-white dark:bg-[#16161C] border border-zinc-200 dark:border-white/[0.1] text-sm font-medium text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] transition-colors"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center text-zinc-500 hover:text-zinc-900 dark:hover:text-white transition-colors cursor-pointer"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="w-4 h-4" aria-hidden="true" />
                     ) : (
-                      <ArrowRight className="w-5 h-5 stroke-[2.4]" aria-hidden="true" />
+                      <Eye className="w-4 h-4" aria-hidden="true" />
                     )}
-                  </span>
-                </button>
-              </div>
-            </form>
+                  </button>
+                </div>
 
-            {/* Footer Mode Helper */}
-            {mode === 'reset' && (
-              <button
-                type="button"
-                onClick={() => switchMode('signin')}
-                className="mt-5 w-full text-center text-xs font-semibold text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-[#E5F73B] transition-colors cursor-pointer"
-              >
-                ← Return to Sign In
-              </button>
+                {/* Password Strength Hint in Create Account */}
+                {mode === 'signup' && password.length > 0 && (
+                  <div className="mt-2 space-y-1 animate-panel-enter">
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {[1, 2, 3].map((step) => (
+                        <div
+                          key={step}
+                          className={`h-1 rounded-full transition-colors ${
+                            strength.score >= step
+                              ? strength.score === 1
+                                ? 'bg-amber-500'
+                                : 'bg-[#E5F73B]'
+                              : 'bg-zinc-200 dark:bg-white/10'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400">{strength.label}</p>
+                  </div>
+                )}
+              </div>
             )}
-          </div>
+
+            {/* Signature Primary Submit CTA Pill with Sheen Sweep, Volt Glow & Tactile Press */}
+            <div className="pt-2">
+              <button
+                type="submit"
+                disabled={isBusy}
+                className="btn-volt-sheen group w-full h-14 rounded-full bg-[#111114] dark:bg-[#1B1B22] text-white pl-6 pr-2 flex items-center justify-between border border-zinc-900/15 dark:border-white/12 hover:bg-[#1A1A20] dark:hover:bg-[#24242E] hover:border-[#E5F73B]/45 hover:shadow-[0_0_26px_rgba(229,247,59,0.22)] active:scale-[0.98] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5F73B] disabled:opacity-60 disabled:pointer-events-none cursor-pointer shadow-lg"
+              >
+                <span className="text-[15px] font-bold tracking-tight whitespace-nowrap">
+                  {mode === 'signin' && (submitting ? 'Signing In...' : 'Sign In')}
+                  {mode === 'signup' && (submitting ? 'Creating Account...' : 'Create Account')}
+                  {mode === 'reset' && (submitting ? 'Sending Link...' : 'Send Reset Link')}
+                </span>
+                <span className="w-10 h-10 rounded-full bg-[#E5F73B] group-hover:bg-[#D8EB2B] text-[#09090B] flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:translate-x-0.5">
+                  {submitting ? (
+                    <Loader2 className="w-5 h-5 animate-spin stroke-[2.5]" aria-hidden="true" />
+                  ) : (
+                    <ArrowRight className="w-5 h-5 stroke-[2.5]" aria-hidden="true" />
+                  )}
+                </span>
+              </button>
+            </div>
+          </form>
+
+          {/* Footer Mode Helper */}
+          {mode === 'reset' && (
+            <button
+              type="button"
+              onClick={() => switchMode('signin')}
+              className="mt-5 w-full text-center text-xs font-semibold text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-[#E5F73B] transition-colors cursor-pointer"
+            >
+              ← Return to Sign In
+            </button>
+          )}
         </div>
 
-        {/* Mobile Subtle Footer */}
-        <p className="text-center text-[11px] text-zinc-500 lg:hidden">
-          FrameLog · Episodic AI Video Work Logger
-        </p>
+        {/* Bottom Footnote */}
+        <div className="relative z-10 w-full flex items-center justify-center lg:justify-between text-[11px] text-zinc-500">
+          <span>FrameLog · AI Video Work Logger</span>
+          {onOpenIntro && (
+            <button
+              type="button"
+              onClick={onOpenIntro}
+              className="hidden lg:inline font-semibold text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-[#E5F73B] transition-colors cursor-pointer"
+            >
+              Product Tour →
+            </button>
+          )}
+        </div>
       </main>
     </div>
   );

@@ -11,6 +11,7 @@ import {
   Layers,
   Moon,
   Palette,
+  Play,
   Smartphone,
   Sparkles,
   Sun,
@@ -26,6 +27,7 @@ interface LandingPageProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
   onLaunchApp: () => void;
+  onOpenIntro?: () => void;
 }
 
 const FEATURES = [
@@ -89,20 +91,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   theme,
   onToggleTheme,
   onLaunchApp,
+  onOpenIntro,
 }) => {
-  const { isInstallable, isIOS, install } = usePWAInstall();
+  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showApkModal, setShowApkModal] = useState(false);
   const [showPwaModal, setShowPwaModal] = useState(false);
-
-  const handleDownloadApk = () => {
-    const link = document.createElement('a');
-    link.href = APK_DOWNLOAD_URL;
-    link.download = 'FrameLog-latest.apk';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setShowApkModal(true);
-  };
 
   const handleInstallPwaClick = async () => {
     if (isInstallable) {
@@ -131,6 +124,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <a href="#download" className="hover:text-zinc-950 dark:hover:text-white transition-colors">
               Download
             </a>
+            {onOpenIntro && (
+              <button
+                type="button"
+                onClick={onOpenIntro}
+                className="inline-flex items-center gap-1.5 hover:text-zinc-950 dark:hover:text-[#E5F73B] transition-colors cursor-pointer"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                <span>Product Tour</span>
+              </button>
+            )}
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -194,11 +197,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
             {/* Dual Primary CTAs */}
             <div className="mt-8 sm:mt-10 flex flex-col sm:flex-row items-center justify-center gap-3.5">
-              {/* CTA 1: Download Android APK */}
-              <button
-                type="button"
-                onClick={handleDownloadApk}
-                className="group w-full sm:w-auto h-14 pl-6 pr-2 rounded-full bg-[#111114] dark:bg-[#1C1C23] hover:bg-[#1B1B22] dark:hover:bg-[#24242E] text-white border border-zinc-800 dark:border-white/12 flex items-center justify-between sm:justify-center gap-4 shadow-xl transition-all duration-150 cursor-pointer"
+              {/* CTA 1: Download Android APK (direct anchor download + 2-step helper modal) */}
+              <a
+                href={APK_DOWNLOAD_URL}
+                download="FrameLog-latest.apk"
+                onClick={() => setShowApkModal(true)}
+                className="btn-volt-sheen group w-full sm:w-auto h-14 pl-6 pr-2 rounded-full bg-[#111114] dark:bg-[#1C1C23] hover:bg-[#1B1B22] dark:hover:bg-[#24242E] text-white border border-zinc-800 dark:border-white/12 hover:border-[#E5F73B]/45 hover:shadow-[0_0_24px_rgba(229,247,59,0.2)] active:scale-[0.98] flex items-center justify-between sm:justify-center gap-4 shadow-xl transition-all duration-150 cursor-pointer"
               >
                 <span className="text-[15px] font-semibold tracking-tight whitespace-nowrap">
                   Download Android APK
@@ -206,7 +210,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <span className="w-10 h-10 rounded-full bg-[#E5F73B] group-hover:bg-[#D8EB2B] text-[#09090B] flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:translate-y-0.5">
                   <Download className="w-5 h-5 stroke-[2.3]" aria-hidden="true" />
                 </span>
-              </button>
+              </a>
 
               {/* CTA 2: Install PWA / Launch App */}
               <button
@@ -215,19 +219,30 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 className="w-full sm:w-auto h-14 px-6 rounded-full bg-white dark:bg-[#151519] hover:bg-zinc-50 dark:hover:bg-[#1D1D24] text-zinc-950 dark:text-white border border-zinc-300 dark:border-white/15 font-semibold text-[15px] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Smartphone className="w-4 h-4 text-[#7A8700] dark:text-[#E5F73B]" aria-hidden="true" />
-                <span>Install PWA / Launch App</span>
+                <span>{isInstalled ? 'PWA Installed · Open Guide' : 'Install PWA / Launch App'}</span>
               </button>
             </div>
 
-            <div className="mt-4">
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
               <button
                 type="button"
                 onClick={onLaunchApp}
                 className="text-xs sm:text-sm font-semibold text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-[#E5F73B] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                <span>Or open the web studio right away</span>
+                <span>Open web studio right away</span>
                 <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
+
+              {onOpenIntro && (
+                <button
+                  type="button"
+                  onClick={onOpenIntro}
+                  className="text-xs sm:text-sm font-semibold text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-[#E5F73B] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Play className="w-3.5 h-3.5 fill-current text-[#5C6600] dark:text-[#E5F73B]" aria-hidden="true" />
+                  <span>Watch Intro</span>
+                </button>
+              )}
             </div>
 
             {/* 3-Card Interactive Studio Preview Showcase (Inspired by reference layout) */}
@@ -457,14 +472,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     <ArrowRight className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={handleDownloadApk}
+                  <a
+                    href={APK_DOWNLOAD_URL}
+                    download="FrameLog-latest.apk"
+                    onClick={() => setShowApkModal(true)}
                     className="w-full sm:w-auto h-13 px-7 rounded-full bg-white/[0.07] hover:bg-white/[0.13] text-white border border-white/15 font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
                     <Download className="w-4 h-4 text-[#E5F73B]" aria-hidden="true" />
                     <span>Download Android APK</span>
-                  </button>
+                  </a>
                 </div>
               </div>
             </div>
@@ -594,7 +610,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
 
             <div className="space-y-2.5 text-sm text-zinc-700 dark:text-zinc-300">
-              {isIOS ? (
+              {isInstalled ? (
+                <div className="p-3.5 rounded-2xl fl-nested space-y-1.5">
+                  <p className="font-semibold text-zinc-950 dark:text-white flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-[#7A8700] dark:text-[#E5F73B]" aria-hidden="true" />
+                    <span>Installed on Your Device</span>
+                  </p>
+                  <p className="text-xs leading-relaxed">
+                    FrameLog is already running as a standalone app. Tap below to open your workspace.
+                  </p>
+                </div>
+              ) : isIOS ? (
                 <div className="p-3.5 rounded-2xl fl-nested space-y-1.5">
                   <p className="font-semibold text-zinc-950 dark:text-white flex items-center gap-2">
                     <CheckCircle2 className="w-4 h-4 text-[#7A8700] dark:text-[#E5F73B]" aria-hidden="true" />

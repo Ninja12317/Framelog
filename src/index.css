@@ -263,6 +263,94 @@ input[type="number"] {
   animation: splash-ring-pulse 750ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes stagger-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes progress-fill-78 {
+  from {
+    width: 0%;
+  }
+  to {
+    width: 78%;
+  }
+}
+
+@keyframes pulse-volt-badge {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(229, 247, 59, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 22px 2px rgba(229, 247, 59, 0.28);
+  }
+}
+
+.animate-stagger-1 {
+  animation: stagger-rise 220ms cubic-bezier(0.16, 1, 0.3, 1) 40ms both;
+}
+
+.animate-stagger-2 {
+  animation: stagger-rise 240ms cubic-bezier(0.16, 1, 0.3, 1) 110ms both;
+}
+
+.animate-stagger-3 {
+  animation: stagger-rise 260ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both;
+}
+
+.animate-stagger-4 {
+  animation: stagger-rise 280ms cubic-bezier(0.16, 1, 0.3, 1) 250ms both;
+}
+
+.animate-float-delayed {
+  animation: gentle-float 6.8s ease-in-out 1.4s infinite;
+}
+
+.animate-float-slow {
+  animation: gentle-float 7.4s ease-in-out 0.6s infinite;
+}
+
+.animate-progress-78 {
+  animation: progress-fill-78 950ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both;
+}
+
+.animate-volt-pulse {
+  animation: pulse-volt-badge 2.6s ease-in-out infinite;
+}
+
+.btn-volt-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-volt-sheen::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -120%;
+  width: 65%;
+  height: 100%;
+  background: linear-gradient(
+    110deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.14) 50%,
+    transparent 100%
+  );
+  transform: skewX(-18deg);
+  transition: left 520ms cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+
+.btn-volt-sheen:hover::after {
+  left: 140%;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

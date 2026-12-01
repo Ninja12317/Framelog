@@ -49,9 +49,9 @@ const NAV_ITEMS: Array<{
 
 export const PWAInstallAction: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
-  const [showIOSGuide, setShowIOSGuide] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
 
-  if (isInstalled || (!isInstallable && !isIOS)) return null;
+  if (compact && (isInstalled || (!isInstallable && !isIOS))) return null;
 
   return (
     <>
@@ -61,45 +61,68 @@ export const PWAInstallAction: React.FC<{ compact?: boolean }> = ({ compact = fa
           if (isInstallable) {
             void install();
           } else {
-            setShowIOSGuide(true);
+            setShowGuide(true);
           }
         }}
-        className={`w-full flex items-center justify-center gap-2 rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F4F6] dark:bg-[#1D1D23] hover:border-zinc-400 dark:hover:border-[#E5F73B]/60 text-zinc-900 dark:text-zinc-100 font-medium transition-colors cursor-pointer whitespace-nowrap ${
-          compact ? 'px-3.5 py-2 text-xs' : 'px-4 py-2.5 text-sm'
+        className={`w-full flex items-center justify-center gap-2 rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F4F6] dark:bg-[#1D1D23] hover:border-zinc-400 dark:hover:border-[#E5F73B]/60 text-zinc-900 dark:text-zinc-100 font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+          compact ? 'px-3.5 py-2 text-xs' : 'h-11 px-4 text-xs'
         }`}
       >
-        <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
-        <span>{isIOS ? 'Install on iOS' : 'Install App'}</span>
+        <Download className="w-4 h-4 shrink-0 text-[#5C6600] dark:text-[#E5F73B]" aria-hidden="true" />
+        <span>
+          {isInstalled
+            ? 'App Installed (Standalone)'
+            : isIOS
+            ? 'Install PWA on iOS'
+            : 'Install FrameLog PWA'}
+        </span>
       </button>
 
-      {showIOSGuide && (
+      {showGuide && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4"
           role="dialog"
           aria-modal="true"
-          aria-labelledby="ios-install-title"
+          aria-labelledby="pwa-install-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowGuide(false);
+          }}
         >
-          <div className="w-full max-w-sm fl-card p-6 relative animate-panel-enter">
+          <div className="w-full max-w-sm fl-card bg-white dark:bg-[#141418] p-6 relative animate-panel-enter">
             <button
               type="button"
-              onClick={() => setShowIOSGuide(false)}
-              aria-label="Close iOS installation guide"
+              onClick={() => setShowGuide(false)}
+              aria-label="Close installation guide"
               className="absolute top-4 right-4 w-9 h-9 rounded-full fl-nested flex items-center justify-center text-zinc-500 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
-            <h3 id="ios-install-title" className="text-lg font-bold text-zinc-950 dark:text-white">
-              Install FrameLog on iOS
+            <h3 id="pwa-install-title" className="text-lg font-extrabold text-zinc-950 dark:text-white">
+              {isInstalled
+                ? 'FrameLog is Installed'
+                : isIOS
+                ? 'Install FrameLog on iOS'
+                : 'Install FrameLog PWA'}
             </h3>
-            <ol className="mt-3 space-y-2 text-sm text-zinc-600 dark:text-zinc-300 list-decimal list-inside">
-              <li>Tap the <strong>Share</strong> icon in your Safari toolbar.</li>
-              <li>Scroll down and choose <strong>Add to Home Screen</strong>.</li>
-              <li>Tap <strong>Add</strong> to launch FrameLog full-screen.</li>
-            </ol>
+            {isInstalled ? (
+              <p className="mt-3 text-sm text-zinc-600 dark:text-zinc-300 leading-relaxed">
+                FrameLog is already running in full-screen standalone mode on this device.
+              </p>
+            ) : isIOS ? (
+              <ol className="mt-3 space-y-2 text-sm text-zinc-600 dark:text-zinc-300 list-decimal list-inside">
+                <li>Tap the <strong>Share</strong> icon in your Safari toolbar.</li>
+                <li>Scroll down and choose <strong>Add to Home Screen</strong>.</li>
+              </ol>
+            ) : (
+              <ol className="mt-3 space-y-2 text-sm text-zinc-600 dark:text-zinc-300 list-decimal list-inside">
+                <li>Open your browser menu (<strong>⋮</strong>) or address bar install button.</li>
+                <li>Tap <strong>Install App</strong> or <strong>Add to Home Screen</strong>.</li>
+              </ol>
+            )}
             <button
               type="button"
-              onClick={() => setShowIOSGuide(false)}
-              className="mt-5 w-full h-11 rounded-full bg-[#E5F73B] text-[#09090B] font-semibold text-sm hover:bg-[#D8EB2B] transition-colors cursor-pointer"
+              onClick={() => setShowGuide(false)}
+              className="mt-5 w-full h-11 rounded-full bg-[#E5F73B] text-[#09090B] font-bold text-sm hover:bg-[#D8EB2B] transition-colors cursor-pointer"
             >
               Got it
             </button>

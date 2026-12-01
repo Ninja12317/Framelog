@@ -8,3 +8,11 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </AuthProvider>
 );
+
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {
+      // Service worker registration can fail silently in restricted iframe sandboxes
+    });
+  });
+}
