@@ -1,6 +1,7 @@
 import React from 'react';
-import { AlertTriangle, CheckCircle2, X } from 'lucide-react';
+import { AlertTriangle, BellRing, CheckCircle2, X } from 'lucide-react';
 import type { WorkLog } from '../types/workLog';
+import type { ForegroundPushMessage } from '../services/pushService';
 import { formatEpisodesBreakdown } from '../utils/metrics';
 
 interface DeleteConfirmModalProps {
@@ -84,6 +85,52 @@ export const ToastBanner: React.FC<ToastBannerProps> = ({ message, onDismiss }) 
       >
         <X className="w-4 h-4" />
       </button>
+    </div>
+  );
+};
+
+interface ForegroundPushToastProps {
+  push: ForegroundPushMessage | null;
+  onOpen: (url: string) => void;
+  onDismiss: () => void;
+}
+
+export const ForegroundPushToast: React.FC<ForegroundPushToastProps> = ({
+  push,
+  onOpen,
+  onDismiss,
+}) => {
+  if (!push) return null;
+
+  return (
+    <div
+      role="alert"
+      aria-live="assertive"
+      className="animate-panel-enter fixed top-4 left-4 right-4 sm:left-auto sm:right-6 sm:max-w-sm z-50 rounded-[24px] bg-[#111115]/95 backdrop-blur-xl text-white border border-[#E5F73B]/45 shadow-2xl p-4"
+    >
+      <div className="flex items-start gap-3">
+        <div className="w-10 h-10 rounded-2xl bg-[#E5F73B] text-[#09090B] flex items-center justify-center shrink-0">
+          <BellRing className="w-4 h-4" aria-hidden="true" />
+        </div>
+        <button
+          type="button"
+          onClick={() => onOpen(push.url)}
+          className="min-w-0 flex-1 text-left cursor-pointer"
+        >
+          <p className="text-sm font-bold text-white leading-snug">{push.title}</p>
+          {push.body && (
+            <p className="text-xs text-zinc-300 mt-1 leading-relaxed">{push.body}</p>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label="Dismiss push alert"
+          className="w-7 h-7 rounded-full hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition-colors cursor-pointer shrink-0"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
     </div>
   );
 };

@@ -1,7 +1,7 @@
 {
   "rewrites": [
     {
-      "source": "/((?!\\.well-known/|downloads/|icons/|assets/|manifest\\.webmanifest|sw\\.js|favicon).*)",
+      "source": "/((?!api/|\\.well-known/|downloads/|icons/|assets/|manifest\\.webmanifest|sw\\.js|favicon).*)",
       "destination": "/index.html"
     }
   ],

@@ -17,6 +17,13 @@ import {
   unregisterPeriodicReminderSync,
 } from './services/reminderService';
 import {
+  disablePushNotifications,
+  enablePushNotifications,
+  sendRealTestPush,
+  subscribeToForegroundMessages,
+  type ForegroundPushMessage,
+} from './services/pushService';
+import {
   calculateDailyStreak,
   calculateDaySummary,
   calculateMonthlySummary,
@@ -41,7 +48,7 @@ import { InsightsPage } from './components/InsightsPage';
 import { TeamsComingSoonPage } from './components/TeamsComingSoonPage';
 import { ProfileSettingsDrawer } from './components/ProfileSettingsDrawer';
 import { ExportModal } from './components/ExportModal';
-import { DeleteConfirmModal, ToastBanner } from './components/Modals';
+import { DeleteConfirmModal, ForegroundPushToast, ToastBanner } from './components/Modals';
 
 const THEME_PREF_KEY = 'framelog_theme';
 const INTRO_SEEN_KEY = 'framelog_intro_seen';
@@ -174,6 +181,9 @@ export default function App() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
+  const [foregroundPush, setForegroundPush] = useState<ForegroundPushMessage | null>(null);
+  const pushToastTimerRef = useRef<number | null>(null);
+
   const showToast = useCallback((message: string) => {
     setToastMessage(message);
     if (toastTimerRef.current) {
@@ -182,6 +192,16 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => {
       setToastMessage(null);
     }, 3200);
+  }, []);
+
+  const showForegroundPush = useCallback((payload: ForegroundPushMessage) => {
+    setForegroundPush(payload);
+    if (pushToastTimerRef.current) {
+      window.clearTimeout(pushToastTimerRef.current);
+    }
+    pushToastTimerRef.current = window.setTimeout(() => {
+      setForegroundPush(null);
+    }, 6000);
   }, []);
 
   useEffect(() => {
@@ -193,8 +213,19 @@ export default function App() {
       if (toastTimerRef.current) {
         window.clearTimeout(toastTimerRef.current);
       }
+      if (pushToastTimerRef.current) {
+        window.clearTimeout(pushToastTimerRef.current);
+      }
     };
   }, []);
+
+  // Listen for foreground FCM messages while FrameLog is open and display sleek Volt Obsidian toast
+  useEffect(() => {
+    if (!user) return;
+    return subscribeToForegroundMessages((payload) => {
+      showForegroundPush(payload);
+    });
+  }, [user, showForegroundPush]);
 
   // Listen for Service Worker notificationclick navigation messages (e.g., open Log Work directly)
   useEffect(() => {
@@ -480,6 +511,86 @@ export default function App() {
     } catch {
       showToast('Could not save reminder setting right now.');
     }
+  };
+
+  const handleTogglePushNotifications = async (
+    enable: boolean
+  ): Promise<{ ok: boolean; message?: string }> => {
+    if (!user) {
+      return { ok: false, message: 'Sign in to enable background push notifications.' };
+    }
+
+    if (enable) {
+      const result = await enablePushNotifications(user.uid);
+      if (result.ok) {
+        setSettings((prev) => ({ ...prev, pushEnabled: true }));
+        showToast(result.message);
+        return { ok: true, message: result.message };
+      }
+      setSettings((prev) => ({ ...prev, pushEnabled: false }));
+      showToast(result.message);
+      return { ok: false, message: result.message };
+    }
+
+    try {
+      await disablePushNotifications(user.uid);
+      setSettings((prev) => ({ ...prev, pushEnabled: false }));
+      showToast('Background notifications turned off for this device.');
+      return { ok: true };
+    } catch {
+      showToast('Could not disable push notifications right now.');
+      return { ok: false };
+    }
+  };
+
+  const handleUpdateFunNudges = async (patch: {
+    funNudgesEnabled: boolean;
+    funNudgeCount: 4 | 5;
+  }) => {
+    setSettings((prev) => ({
+      ...prev,
+      funNudgesEnabled: patch.funNudgesEnabled,
+      funNudgeCount: patch.funNudgeCount,
+    }));
+    if (!user) return;
+    try {
+      await firestoreService.updateUserSettings(user.uid, patch);
+      showToast(
+        patch.funNudgesEnabled
+          ? `Fun creator nudges active (${patch.funNudgeCount}x / day).`
+          : 'Fun creator nudges paused.'
+      );
+    } catch {
+      showToast('Could not save nudge preferences right now.');
+    }
+  };
+
+  const handleSendTestBackgroundPush = async (): Promise<{ ok: boolean; message: string }> => {
+    if (!user) {
+      return { ok: false, message: 'Sign in to send a live test push.' };
+    }
+    if (!settings.pushEnabled) {
+      const enabled = await handleTogglePushNotifications(true);
+      if (!enabled.ok) {
+        return {
+          ok: false,
+          message: enabled.message || 'Enable Background Notifications first to register this device.',
+        };
+      }
+    }
+    return sendRealTestPush(user);
+  };
+
+  const handleOpenForegroundPush = (url: string) => {
+    setForegroundPush(null);
+    const queryIdx = url.indexOf('?');
+    const targetTab = resolveInitialTabFromSearch(queryIdx >= 0 ? url.slice(queryIdx) : '');
+    setViewingLanding(false);
+    setViewingIntroOverlay(false);
+    setProfileOpen(false);
+    if (targetTab !== 'log') setEditingLog(null);
+    setActiveTab(targetTab);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleAddBrand = async (newBrand: string) => {
@@ -799,7 +910,10 @@ export default function App() {
               setProfileFocusSection(null);
             }}
             onSaveSettings={handleSaveSettings}
+            onTogglePushNotifications={handleTogglePushNotifications}
             onUpdateReminder={handleUpdateReminder}
+            onUpdateFunNudges={handleUpdateFunNudges}
+            onSendTestBackgroundPush={handleSendTestBackgroundPush}
             onNotify={showToast}
             onToggleTheme={handleToggleTheme}
             onOpenLandingPage={handleOpenLandingPage}
@@ -825,6 +939,12 @@ export default function App() {
             log={pendingDeleteLog}
             onCancel={() => setPendingDeleteLog(null)}
             onConfirm={handleConfirmDelete}
+          />
+
+          <ForegroundPushToast
+            push={foregroundPush}
+            onOpen={handleOpenForegroundPush}
+            onDismiss={() => setForegroundPush(null)}
           />
 
           <ToastBanner message={toastMessage} onDismiss={() => setToastMessage(null)} />

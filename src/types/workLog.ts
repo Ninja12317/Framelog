@@ -74,8 +74,11 @@ export interface UserProfileSettings {
   customBrands: string[];
   theme: ThemeMode;
   teamsWaitlist?: boolean;
+  pushEnabled: boolean;
   reminderEnabled: boolean;
   reminderTime: string; // "HH:MM" 24h local format, default "18:00"
+  funNudgesEnabled: boolean;
+  funNudgeCount: 4 | 5;
   updatedAt?: number;
 }
 
@@ -175,6 +178,9 @@ export const DEFAULT_SETTINGS: UserProfileSettings = {
   customBrands: [...DEFAULT_BRANDS],
   theme: 'dark',
   teamsWaitlist: false,
+  pushEnabled: false,
   reminderEnabled: false,
   reminderTime: '18:00',
+  funNudgesEnabled: true,
+  funNudgeCount: 4,
 };

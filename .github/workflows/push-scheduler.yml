@@ -1,0 +1,39 @@
+name: FrameLog Push Scheduler
+
+on:
+  schedule:
+    # Runs every 30 minutes (UTC) to trigger IST daily streak alerts and witty creator nudges
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+jobs:
+  trigger-pushes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger FrameLog Push Endpoint
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "Error: APP_URL and CRON_SECRET GitHub repository secrets must be configured."
+            exit 1
+          fi
+
+          ENDPOINT="${APP_URL%/}/api/send-pushes"
+          echo "Pinging ${ENDPOINT}..."
+
+          HTTP_STATUS=$(curl -sS -o /tmp/push_response.json -w "%{http_code}" \
+            -X POST \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Content-Type: application/json" \
+            "$ENDPOINT")
+
+          cat /tmp/push_response.json
+          echo ""
+          echo "HTTP Status: ${HTTP_STATUS}"
+
+          if [ "$HTTP_STATUS" -lt 200 ] || [ "$HTTP_STATUS" -ge 300 ]; then
+            exit 1
+          fi

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'framelog-shell-v1';
+const CACHE_NAME = 'framelog-shell-v2';
 const CORE_ASSETS = [
   '/',
   '/index.html',
@@ -17,6 +17,9 @@ const BYPASS_HOSTS = [
   'securetoken.googleapis.com',
   'firebaseapp.com',
   'firebaseio.com',
+  'fcm.googleapis.com',
+  'fcmregistrations.googleapis.com',
+  'firebaseinstallations.googleapis.com',
   'gstatic.com',
 ];
 
@@ -51,8 +54,10 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (BYPASS_HOSTS.some((host) => url.hostname.endsWith(host))) return;
 
-  // Never cache APK downloads or Vite dev module streams
+  // Never cache API endpoints, Digital Asset Links, APK downloads, or Vite dev module streams
   if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/.well-known/') ||
     url.pathname.startsWith('/downloads/') ||
     url.pathname.endsWith('.apk') ||
     url.pathname.startsWith('/@vite') ||
@@ -86,7 +91,7 @@ self.addEventListener('fetch', (event) => {
 });
 
 // ================================================================
-// DAILY STREAK REMINDER + PUSH + NOTIFICATION CLICK HANDLERS
+// DAILY STREAK REMINDER + FCM BACKGROUND PUSH + NOTIFICATION CLICK
 // ================================================================
 const REMINDER_DB_NAME = 'framelog-reminders-db';
 const REMINDER_DB_VERSION = 1;
@@ -112,6 +117,32 @@ function parseReminderMinutes(timeStr) {
   const mm = Number(parts[1]);
   if (!Number.isFinite(hh) || !Number.isFinite(mm)) return 18 * 60;
   return hh * 60 + mm;
+}
+
+function sanitizeTargetUrl(rawUrl) {
+  if (typeof rawUrl === 'string' && rawUrl.startsWith('/') && !rawUrl.startsWith('//')) {
+    return rawUrl;
+  }
+  return '/?tab=log';
+}
+
+function extractTabFromUrl(targetUrl) {
+  try {
+    const parsed = new URL(targetUrl, self.location.origin);
+    const tab = parsed.searchParams.get('tab');
+    if (
+      tab === 'dashboard' ||
+      tab === 'log' ||
+      tab === 'history' ||
+      tab === 'insights' ||
+      tab === 'teams'
+    ) {
+      return tab;
+    }
+  } catch {
+    // Fallback below
+  }
+  return 'log';
 }
 
 function openReminderIdb() {
@@ -190,7 +221,8 @@ async function checkAndFireDailyReminder() {
     icon: '/icons/icon-192.png',
     badge: '/icons/icon-192.png',
     tag: REMINDER_TAG,
-    vibrate: [150, 80, 150],
+    renotify: true,
+    vibrate: [140, 60, 140],
     data: { url: '/?tab=log' },
   });
 
@@ -219,26 +251,32 @@ self.addEventListener('push', (event) => {
       payload = event.data.json();
     } catch {
       try {
-        payload = { body: event.data.text() };
+        payload = { data: { body: event.data.text() } };
       } catch {
         payload = {};
       }
     }
   }
 
-  const title = payload.title || 'FrameLog — Keep Your Streak Alive';
+  const content = payload.notification || payload.data || {};
+  const title = content.title || payload.title || 'FrameLog';
   const body =
+    content.body ||
     payload.body ||
-    "You haven't logged today's AI video work yet. Tap to record your episodes.";
-  const targetUrl = (payload.data && payload.data.url) || payload.url || '/?tab=log';
+    "Time to check in on today's AI video episodes.";
+  const targetUrl = sanitizeTargetUrl(
+    (payload.data && payload.data.url) || payload.url || '/?tab=log'
+  );
+  const tag = (payload.data && payload.data.tag) || payload.tag || 'framelog-push';
 
   event.waitUntil(
     self.registration.showNotification(title, {
       body,
-      icon: payload.icon || '/icons/icon-192.png',
-      badge: payload.badge || '/icons/icon-192.png',
-      tag: payload.tag || REMINDER_TAG,
-      vibrate: [150, 80, 150],
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+      tag,
+      renotify: true,
+      vibrate: [140, 60, 140],
       data: { url: targetUrl },
     })
   );
@@ -246,8 +284,10 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl =
-    (event.notification.data && event.notification.data.url) || '/?tab=log';
+  const targetUrl = sanitizeTargetUrl(
+    (event.notification.data && event.notification.data.url) || '/?tab=log'
+  );
+  const targetTab = extractTabFromUrl(targetUrl);
 
   event.waitUntil(
     self.clients
@@ -255,7 +295,7 @@ self.addEventListener('notificationclick', (event) => {
       .then((clientList) => {
         for (const client of clientList) {
           if (client.url.startsWith(self.location.origin) && 'focus' in client) {
-            client.postMessage({ type: 'NAVIGATE_TAB', tab: 'log' });
+            client.postMessage({ type: 'NAVIGATE_TAB', tab: targetTab });
             return client.focus();
           }
         }

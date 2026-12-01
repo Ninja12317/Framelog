@@ -7,6 +7,7 @@ import {
   persistentMultipleTabManager,
   type Firestore,
 } from 'firebase/firestore';
+import { getMessaging, isSupported, type Messaging } from 'firebase/messaging';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'AIzaSyA1pj3t6HpnMJjtOX5tgkIqtDCWBQg5u2Q',
@@ -35,6 +36,24 @@ function createFirestoreInstance(): Firestore {
 }
 
 export const db: Firestore = createFirestoreInstance();
+
+let messagingPromise: Promise<Messaging | null> | null = null;
+
+/**
+ * Safely resolves the Firebase Cloud Messaging instance only in supported browsers.
+ * Returns null in unsupported environments (e.g., older iOS Safari tabs or non-browser runtimes).
+ */
+export function getFirebaseMessaging(): Promise<Messaging | null> {
+  if (typeof window === 'undefined') {
+    return Promise.resolve(null);
+  }
+  if (!messagingPromise) {
+    messagingPromise = isSupported()
+      .then((supported) => (supported ? getMessaging(app) : null))
+      .catch(() => null);
+  }
+  return messagingPromise;
+}
 
 /**
  * Translates Firebase Auth error codes into clean, friendly user-facing messages.
