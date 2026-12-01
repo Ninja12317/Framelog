@@ -10,7 +10,7 @@ import {
   getIstClockSnapshot,
   TEST_PUSH_NUDGE,
   type NudgeCopy,
-} from './nudgeBank';
+} from './nudgeBank.js';
 
 interface VercelRequestLike extends IncomingMessage {
   query?: Record<string, string | string[] | undefined>;
