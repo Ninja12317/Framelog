@@ -40,6 +40,7 @@
     background-color: var(--bg-canvas);
     color: var(--text-primary);
     scroll-behavior: smooth;
+    overflow-x: clip;
   }
 
   body {
@@ -47,7 +48,7 @@
     min-height: 100dvh;
     background-color: var(--bg-canvas);
     color: var(--text-primary);
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 
   .dark body {
@@ -349,6 +350,73 @@ input[type="number"] {
 
 .btn-volt-sheen:hover::after {
   left: 140%;
+}
+
+/* Teams Orbital Speeds, Shimmer Sweep & Directional Tab Transitions */
+.animate-orbit-22 {
+  animation: orbit-cw 22s linear infinite;
+}
+
+.animate-orbit-34 {
+  animation: orbit-ccw 34s linear infinite;
+}
+
+.animate-orbit-46 {
+  animation: orbit-cw 46s linear infinite;
+}
+
+@keyframes ambient-shimmer {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(240%) skewX(-18deg);
+  }
+}
+
+.card-shimmer-sweep::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(229, 247, 59, 0.06) 50%,
+    transparent 100%
+  );
+  animation: ambient-shimmer 7.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  pointer-events: none;
+}
+
+@keyframes tab-enter-from-right {
+  from {
+    opacity: 0.72;
+    transform: translate3d(26px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes tab-enter-from-left {
+  from {
+    opacity: 0.72;
+    transform: translate3d(-26px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-tab-from-right {
+  animation: tab-enter-from-right 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-tab-from-left {
+  animation: tab-enter-from-left 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {

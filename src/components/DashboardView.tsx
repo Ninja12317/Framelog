@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpRight,
   Calendar,
@@ -61,7 +61,7 @@ export const EpisodeLogCard: React.FC<{
   log: WorkLog;
   onEdit: (log: WorkLog) => void;
   onDelete: (log: WorkLog) => void;
-}> = ({ log, onEdit, onDelete }) => {
+}> = React.memo(({ log, onEdit, onDelete }) => {
   const [expanded, setExpanded] = useState(false);
 
   const noteItems = useMemo(() => {
@@ -102,7 +102,7 @@ export const EpisodeLogCard: React.FC<{
   const visibleNotes = expanded ? noteItems : noteItems.slice(0, 2);
 
   return (
-    <article className="fl-card fl-card-interactive rounded-[22px]! p-4 sm:p-5 flex flex-col justify-between">
+    <article className="fl-card fl-card-interactive rounded-[22px]! p-4 sm:p-5 flex flex-col justify-between min-w-0">
       <div>
         {/* Top Row: Brand, Date, Show Name + Total Entry Duration */}
         <div className="flex items-start justify-between gap-3">
@@ -212,7 +212,102 @@ export const EpisodeLogCard: React.FC<{
       </div>
     </article>
   );
-};
+});
+
+EpisodeLogCard.displayName = 'EpisodeLogCard';
+
+const DashboardKpiGrid: React.FC<{
+  todayIso: string;
+  todaySummary: DaySummary;
+  dailyStreak: number;
+  monthLabel: string;
+  monthlySummary: MonthlySummary;
+}> = React.memo(({ todayIso, todaySummary, dailyStreak, monthLabel, monthlySummary }) => (
+  <section aria-label="Production snapshot" className="grid grid-cols-1 md:grid-cols-3 gap-4">
+    {/* Card 1: Today's Total Duration */}
+    <div className="fl-card fl-card-interactive p-5 flex flex-col justify-between min-w-0">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+          Today&apos;s Total Duration
+        </span>
+        <span className="font-mono text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 tabular-nums shrink-0">
+          {formatCompactDate(todayIso)}
+        </span>
+      </div>
+      <div
+        data-testid="today-output-value"
+        className="mt-3 font-mono text-2xl sm:text-[28px] font-bold tracking-tight text-zinc-950 dark:text-white tabular-nums"
+      >
+        {formatShortDuration(todaySummary.totalSeconds)}
+      </div>
+      <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+        {todaySummary.episodeCount}{' '}
+        {todaySummary.episodeCount === 1 ? 'episode' : 'episodes'} across{' '}
+        {todaySummary.logCount} {todaySummary.logCount === 1 ? 'entry' : 'entries'}
+      </p>
+    </div>
+
+    {/* Card 2: Daily Streak */}
+    <div className="fl-card fl-card-interactive p-5 flex flex-col justify-between min-w-0">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+          Daily Streak
+        </span>
+        <span
+          className={`text-[11px] font-semibold shrink-0 ${
+            dailyStreak > 0
+              ? 'text-[#5C6600] dark:text-[#E5F73B]'
+              : 'text-zinc-500 dark:text-zinc-400'
+          }`}
+        >
+          {dailyStreak > 0 ? 'Active streak' : 'Start today'}
+        </span>
+      </div>
+      <div className="mt-3">
+        <span
+          data-testid="streak-value"
+          className="font-mono text-2xl sm:text-[28px] font-bold tracking-tight text-zinc-950 dark:text-white tabular-nums"
+        >
+          {dailyStreak} {dailyStreak === 1 ? 'day' : 'days'}
+        </span>
+      </div>
+      <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+        {dailyStreak > 0
+          ? 'Consecutive active production days'
+          : 'Log an episode to ignite your streak'}
+      </p>
+    </div>
+
+    {/* Card 3: Monthly Episodes */}
+    <div className="fl-card fl-card-interactive p-5 flex flex-col justify-between min-w-0">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+          Monthly Episodes
+        </span>
+        <span className="font-mono text-[11px] font-bold text-[#5C6600] dark:text-[#E5F73B] tabular-nums shrink-0">
+          {monthLabel}
+        </span>
+      </div>
+      <div
+        data-testid="monthly-episodes-value"
+        className="mt-3 font-mono text-2xl sm:text-[28px] font-bold tracking-tight text-zinc-950 dark:text-white tabular-nums"
+      >
+        {monthlySummary.episodeCount}{' '}
+        <span className="text-base font-semibold text-zinc-500 dark:text-zinc-400">
+          {monthlySummary.episodeCount === 1 ? 'ep' : 'eps'}
+        </span>
+      </div>
+      <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+        Daily avg:{' '}
+        <span className="font-mono font-semibold text-zinc-800 dark:text-zinc-200">
+          {formatShortDuration(monthlySummary.avgDailySeconds)}
+        </span>
+      </p>
+    </div>
+  </section>
+));
+
+DashboardKpiGrid.displayName = 'DashboardKpiGrid';
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   logs,
@@ -238,7 +333,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onRequestDeleteLog,
 }) => {
   const [searchOpen, setSearchOpen] = useState(false);
+  const [localSearch, setLocalSearch] = useState(searchQuery);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
+
+  // Sync external clears (e.g., reset logs) into local input
+  useEffect(() => {
+    setLocalSearch(searchQuery);
+  }, [searchQuery]);
+
+  // 150ms debounced search propagation for zero-lag typing
+  useEffect(() => {
+    if (localSearch === searchQuery) return;
+    const timer = window.setTimeout(() => {
+      onSearchChange(localSearch);
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [localSearch, searchQuery, onSearchChange]);
 
   const monthLabel = formatMonthLabel(selectedYear, selectedMonth);
   const currentMonthLabel = formatMonthLabel(new Date().getFullYear(), new Date().getMonth());
@@ -293,20 +403,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {/* Scrollable Brand Filter Row + Search Toggle */}
         <div className="space-y-3">
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 pr-2">
+          <div
+            data-no-swipe="true"
+            className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 pr-2"
+          >
             <button
               type="button"
               onClick={() => {
                 setSearchOpen((prev) => {
                   const next = !prev;
-                  if (!next) onSearchChange('');
+                  if (!next) {
+                    setLocalSearch('');
+                    onSearchChange('');
+                  }
                   return next;
                 });
               }}
               aria-label={searchOpen ? 'Close search bar' : 'Search episodes and notes'}
               aria-expanded={searchOpen}
               className={`w-10 h-10 rounded-full shrink-0 flex items-center justify-center border transition-colors cursor-pointer ${
-                searchOpen || searchQuery
+                searchOpen || localSearch
                   ? 'bg-[#E5F73B] text-[#09090B] border-[#E5F73B]'
                   : 'fl-nested text-zinc-600 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-white/20'
               }`}
@@ -341,17 +457,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               />
               <input
                 type="search"
-                value={searchQuery}
-                onChange={(e) => onSearchChange(e.target.value)}
+                value={localSearch}
+                onChange={(e) => setLocalSearch(e.target.value)}
                 placeholder="Search shows, episodes, creations, or revisions..."
                 aria-label="Search work logs"
                 autoFocus
-                className="w-full h-11 pl-11 pr-10 rounded-full fl-nested text-sm text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] transition-colors"
+                className="w-full h-11 pl-11 pr-10 rounded-full fl-nested text-[16px] sm:text-sm text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] transition-colors"
               />
-              {searchQuery && (
+              {localSearch && (
                 <button
                   type="button"
-                  onClick={() => onSearchChange('')}
+                  onClick={() => {
+                    setLocalSearch('');
+                    onSearchChange('');
+                  }}
                   aria-label="Clear search query"
                   className="absolute right-3 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
                 >
@@ -454,93 +573,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </section>
 
       {/* 3. 3 COMPACT BENTO MINI CARDS */}
-      <section aria-label="Production snapshot" className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {/* Card 1: Today's Total Duration */}
-        <div className="fl-card fl-card-interactive p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
-              Today&apos;s Total Duration
-            </span>
-            <span className="font-mono text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 tabular-nums">
-              {formatCompactDate(todayIso)}
-            </span>
-          </div>
-          <div
-            data-testid="today-output-value"
-            className="mt-3 font-mono text-2xl sm:text-[28px] font-bold tracking-tight text-zinc-950 dark:text-white tabular-nums"
-          >
-            {formatShortDuration(todaySummary.totalSeconds)}
-          </div>
-          <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
-            {todaySummary.episodeCount}{' '}
-            {todaySummary.episodeCount === 1 ? 'episode' : 'episodes'} across{' '}
-            {todaySummary.logCount} {todaySummary.logCount === 1 ? 'entry' : 'entries'}
-          </p>
-        </div>
-
-        {/* Card 2: Daily Streak */}
-        <div className="fl-card fl-card-interactive p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
-              Daily Streak
-            </span>
-            <span
-              className={`text-[11px] font-semibold ${
-                dailyStreak > 0
-                  ? 'text-[#5C6600] dark:text-[#E5F73B]'
-                  : 'text-zinc-500 dark:text-zinc-400'
-              }`}
-            >
-              {dailyStreak > 0 ? 'Active streak' : 'Start today'}
-            </span>
-          </div>
-          <div className="mt-3">
-            <span
-              data-testid="streak-value"
-              className="font-mono text-2xl sm:text-[28px] font-bold tracking-tight text-zinc-950 dark:text-white tabular-nums"
-            >
-              {dailyStreak} {dailyStreak === 1 ? 'day' : 'days'}
-            </span>
-          </div>
-          <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400">
-            {dailyStreak > 0
-              ? 'Consecutive active production days'
-              : 'Log an episode to ignite your streak'}
-          </p>
-        </div>
-
-        {/* Card 3: Monthly Episodes */}
-        <div className="fl-card fl-card-interactive p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
-              Monthly Episodes
-            </span>
-            <span className="font-mono text-[11px] font-bold text-[#5C6600] dark:text-[#E5F73B] tabular-nums">
-              {monthLabel}
-            </span>
-          </div>
-          <div
-            data-testid="monthly-episodes-value"
-            className="mt-3 font-mono text-2xl sm:text-[28px] font-bold tracking-tight text-zinc-950 dark:text-white tabular-nums"
-          >
-            {monthlySummary.episodeCount}{' '}
-            <span className="text-base font-semibold text-zinc-500 dark:text-zinc-400">
-              {monthlySummary.episodeCount === 1 ? 'ep' : 'eps'}
-            </span>
-          </div>
-          <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
-            Daily avg:{' '}
-            <span className="font-mono font-semibold text-zinc-800 dark:text-zinc-200">
-              {formatShortDuration(monthlySummary.avgDailySeconds)}
-            </span>
-          </p>
-        </div>
-      </section>
+      <DashboardKpiGrid
+        todayIso={todayIso}
+        todaySummary={todaySummary}
+        dailyStreak={dailyStreak}
+        monthLabel={monthLabel}
+        monthlySummary={monthlySummary}
+      />
 
       {/* 4. 7-DAY INTERACTIVE CALENDAR STRIP + DAY/MONTH FEED */}
       <section aria-label="Daily schedule and episode logs" className="space-y-4">
-        <div className="fl-card p-4 sm:p-5">
-          <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
+        <div data-no-swipe="true" className="fl-card p-3.5 sm:p-5">
+          <div className="grid grid-cols-7 gap-1 sm:gap-2">
             {weekDays.map((day) => {
               const isSelected = !showWholeMonth && day.iso === selectedDateIso;
               return (

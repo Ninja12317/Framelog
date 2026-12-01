@@ -106,7 +106,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   };
 
   return (
-    <div className="min-h-dvh ambient-canvas text-zinc-950 dark:text-white flex flex-col overflow-x-hidden">
+    <div className="min-h-dvh ambient-canvas text-zinc-950 dark:text-white flex flex-col overflow-x-clip">
       {/* 1. STICKY GLASS-MATTE NAVBAR */}
       <header className="sticky top-0 z-40 bg-white/85 dark:bg-[#08080A]/85 backdrop-blur-md border-b border-zinc-200/80 dark:border-white/[0.07]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
@@ -492,10 +492,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       <footer className="py-8 px-4 sm:px-6 border-t border-zinc-200/80 dark:border-white/[0.06]">
         <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500 dark:text-zinc-400">
           <BrandLogo variant="full" size="sm" />
-          <p className="flex items-center gap-2">
-            <Calendar className="w-3.5 h-3.5 text-[#7A8700] dark:text-[#E5F73B]" aria-hidden="true" />
-            <span>© 2026 FrameLog. Crafted for AI Video Episode Creators.</span>
-          </p>
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5">
+            <p className="flex items-center gap-2">
+              <Calendar className="w-3.5 h-3.5 text-[#7A8700] dark:text-[#E5F73B]" aria-hidden="true" />
+              <span>© 2026 FrameLog. Crafted for AI Video Episode Creators.</span>
+            </p>
+            <span className="inline-flex items-center gap-1.5 text-zinc-500 dark:text-zinc-400">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#E5F73B]" aria-hidden="true" />
+              <span>Built by Nihal Pawar</span>
+            </span>
+          </div>
         </div>
       </footer>
 

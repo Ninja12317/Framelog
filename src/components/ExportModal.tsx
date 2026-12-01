@@ -311,7 +311,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     id="export-month-select"
                     value={selectedMonth}
                     onChange={(e) => setSelectedMonth(e.target.value)}
-                    className="w-full h-11 px-3.5 rounded-2xl fl-nested text-xs font-semibold text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] cursor-pointer"
+                    className="w-full h-11 px-3.5 rounded-[18px] fl-nested text-[16px] sm:text-xs font-semibold text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] cursor-pointer"
                   >
                     {MONTH_OPTIONS.map((m) => (
                       <option key={m.value} value={m.value}>
@@ -332,7 +332,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     id="export-year-select"
                     value={selectedYear}
                     onChange={(e) => setSelectedYear(e.target.value)}
-                    className="w-full h-11 px-3.5 rounded-2xl fl-nested font-mono text-xs font-bold text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] cursor-pointer"
+                    className="w-full h-11 px-3.5 rounded-[18px] fl-nested font-mono text-[16px] sm:text-xs font-bold text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] cursor-pointer"
                   >
                     {yearOptions.map((yr) => (
                       <option key={yr} value={yr}>
@@ -359,7 +359,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     type="date"
                     value={customStart}
                     onChange={(e) => setCustomStart(e.target.value)}
-                    className="w-full h-11 px-3.5 rounded-2xl fl-nested font-mono text-xs font-semibold text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
+                    className="w-full h-11 px-3.5 rounded-[18px] fl-nested font-mono text-[16px] sm:text-xs font-semibold text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
                   />
                 </div>
                 <div>
@@ -374,7 +374,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     type="date"
                     value={customEnd}
                     onChange={(e) => setCustomEnd(e.target.value)}
-                    className="w-full h-11 px-3.5 rounded-2xl fl-nested font-mono text-xs font-semibold text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
+                    className="w-full h-11 px-3.5 rounded-[18px] fl-nested font-mono text-[16px] sm:text-xs font-semibold text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
                   />
                 </div>
               </div>
@@ -394,7 +394,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               id="export-brand-select"
               value={brand}
               onChange={(e) => setBrand(e.target.value)}
-              className="w-full h-11 px-3.5 rounded-2xl fl-nested text-xs font-semibold text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] cursor-pointer"
+              className="w-full h-11 px-3.5 rounded-[18px] fl-nested text-[16px] sm:text-xs font-semibold text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] cursor-pointer"
             >
               <option value="All">All Brands</option>
               {brands.map((b) => (
@@ -457,7 +457,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     value={minDurationMin}
                     onChange={(e) => setMinDurationMin(e.target.value)}
                     placeholder="e.g. 5"
-                    className="w-full h-11 px-3.5 rounded-2xl fl-nested font-mono text-sm font-bold tabular-nums text-zinc-950 dark:text-white placeholder:font-sans placeholder:font-normal placeholder:text-zinc-400 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
+                    className="w-full h-11 px-3.5 rounded-[18px] fl-nested font-mono text-[16px] sm:text-sm font-bold tabular-nums text-zinc-950 dark:text-white placeholder:font-sans placeholder:font-normal placeholder:text-zinc-400 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
                   />
                 </div>
                 <div>
@@ -476,7 +476,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     value={maxDurationMin}
                     onChange={(e) => setMaxDurationMin(e.target.value)}
                     placeholder="e.g. 20"
-                    className="w-full h-11 px-3.5 rounded-2xl fl-nested font-mono text-sm font-bold tabular-nums text-zinc-950 dark:text-white placeholder:font-sans placeholder:font-normal placeholder:text-zinc-400 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
+                    className="w-full h-11 px-3.5 rounded-[18px] fl-nested font-mono text-[16px] sm:text-sm font-bold tabular-nums text-zinc-950 dark:text-white placeholder:font-sans placeholder:font-normal placeholder:text-zinc-400 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
                   />
                 </div>
               </div>

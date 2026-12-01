@@ -28,6 +28,7 @@ import { DashboardView } from './components/DashboardView';
 import { LogWorkView } from './components/LogWorkView';
 import { HistoryView } from './components/HistoryView';
 import { InsightsPage } from './components/InsightsPage';
+import { TeamsComingSoonPage } from './components/TeamsComingSoonPage';
 import { ProfileSettingsDrawer } from './components/ProfileSettingsDrawer';
 import { ExportModal } from './components/ExportModal';
 import { DeleteConfirmModal, ToastBanner } from './components/Modals';
@@ -352,6 +353,18 @@ export default function App() {
     }
   };
 
+  const handleJoinTeamsWaitlist = async () => {
+    setSettings((prev) => ({ ...prev, teamsWaitlist: true }));
+    if (!user) return;
+    try {
+      await firestoreService.updateUserSettings(user.uid, { teamsWaitlist: true });
+      showToast("You're on the Early Access list.");
+    } catch {
+      setSettings((prev) => ({ ...prev, teamsWaitlist: false }));
+      showToast('Could not save your early access request right now.');
+    }
+  };
+
   const handleAddBrand = async (newBrand: string) => {
     const trimmed = newBrand.trim();
     if (!trimmed) return;
@@ -543,6 +556,7 @@ export default function App() {
             photoURL={user.photoURL || settings.photoURL}
             theme={theme}
             dailyStreak={dailyStreak}
+            swipeDisabled={profileOpen || exportModal.open || Boolean(pendingDeleteLog)}
             onPrevMonth={handlePrevMonth}
             onNextMonth={handleNextMonth}
             onToggleTheme={() => void handleToggleTheme()}
@@ -629,6 +643,13 @@ export default function App() {
                       setEditingLog(null);
                       setActiveTab('log');
                     }}
+                  />
+                )}
+
+                {activeTab === 'teams' && (
+                  <TeamsComingSoonPage
+                    isWaitlisted={Boolean(settings.teamsWaitlist)}
+                    onJoinWaitlist={handleJoinTeamsWaitlist}
                   />
                 )}
               </>

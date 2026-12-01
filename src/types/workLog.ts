@@ -1,6 +1,6 @@
 export type ThemeMode = 'dark' | 'light';
 
-export type NavTab = 'dashboard' | 'log' | 'history' | 'insights';
+export type NavTab = 'dashboard' | 'log' | 'history' | 'insights' | 'teams';
 
 export type HistoryTimePreset = 'all' | 'this_month' | 'last_month' | 'this_week' | 'custom';
 
@@ -73,6 +73,7 @@ export interface UserProfileSettings {
   dailyTargetMinutes: number;
   customBrands: string[];
   theme: ThemeMode;
+  teamsWaitlist?: boolean;
   updatedAt?: number;
 }
 
@@ -171,4 +172,5 @@ export const DEFAULT_SETTINGS: UserProfileSettings = {
   dailyTargetMinutes: 60, // 1 hour
   customBrands: [...DEFAULT_BRANDS],
   theme: 'dark',
+  teamsWaitlist: false,
 };

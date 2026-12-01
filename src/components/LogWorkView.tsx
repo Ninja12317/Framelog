@@ -242,11 +242,11 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
 
       <form onSubmit={handleFormSubmit} noValidate className="space-y-4">
         {/* 1. DATE CARD */}
-        <section className="fl-card p-5 space-y-3.5">
+        <section className="fl-card p-4 sm:p-5 space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label
               htmlFor="worklog-date"
-              className="text-xs font-bold text-zinc-500 dark:text-zinc-400 tracking-wide"
+              className="text-[11px] uppercase tracking-wider font-semibold text-zinc-500 dark:text-zinc-400"
             >
               Date
             </label>
@@ -282,7 +282,7 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
             </div>
           </div>
 
-          <div className="relative flex items-center gap-2.5">
+          <div className="relative flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
             <button
               type="button"
               onClick={() => {
@@ -293,15 +293,15 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
                   dateInputRef.current?.click();
                 }
               }}
-              className="flex-1 h-13 px-4 rounded-2xl fl-nested hover:border-zinc-400 dark:hover:border-[#E5F73B]/60 flex items-center justify-between text-left transition-colors cursor-pointer"
+              className="flex-1 min-w-0 h-12 px-4 rounded-[18px] fl-nested hover:border-zinc-400 dark:hover:border-[#E5F73B]/60 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
             >
-              <span className="inline-flex items-center gap-3">
-                <Calendar className="w-4 h-4 text-[#7A8700] dark:text-[#E5F73B]" aria-hidden="true" />
-                <span className="font-mono text-sm sm:text-[15px] font-semibold text-zinc-950 dark:text-white tabular-nums">
+              <span className="inline-flex items-center gap-2.5 min-w-0">
+                <Calendar className="w-4 h-4 text-[#7A8700] dark:text-[#E5F73B] shrink-0" aria-hidden="true" />
+                <span className="font-mono text-sm sm:text-[15px] font-semibold text-zinc-950 dark:text-white tabular-nums truncate">
                   {formatReadableDate(date)}
                 </span>
               </span>
-              <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+              <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400 shrink-0">
                 Pick date
               </span>
             </button>
@@ -318,7 +318,7 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
                 }
               }}
               aria-label="Custom work log date"
-              className="h-13 px-3 rounded-2xl fl-nested font-mono text-xs font-semibold text-zinc-700 dark:text-zinc-200 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] w-[142px] shrink-0"
+              className="h-12 px-3.5 rounded-[18px] fl-nested font-mono text-[16px] sm:text-xs font-semibold text-zinc-700 dark:text-zinc-200 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] w-full sm:w-[152px] shrink-0"
             />
           </div>
           {errors.date && (
@@ -329,11 +329,11 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
         </section>
 
         {/* 2. BRAND / PLATFORM + 3. SHOW */}
-        <section className="fl-card p-5 space-y-5">
+        <section className="fl-card p-4 sm:p-5 space-y-5">
           {/* Brand Pills */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-zinc-500 dark:text-zinc-400 tracking-wide">
+              <span className="text-[11px] uppercase tracking-wider font-semibold text-zinc-500 dark:text-zinc-400">
                 Brand / Platform
               </span>
               {errors.brand && (
@@ -343,7 +343,7 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div data-no-swipe="true" className="flex flex-wrap items-center gap-2">
               {brands.map((b) => {
                 const selected = brand === b;
                 return (
@@ -394,7 +394,7 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
                     aria-label="New brand name"
                     autoFocus
                     maxLength={24}
-                    className="h-8 w-36 bg-transparent px-3 text-xs font-medium text-zinc-950 dark:text-white focus:outline-none"
+                    className="h-8 w-36 bg-transparent px-3 text-[16px] sm:text-xs font-medium text-zinc-950 dark:text-white focus:outline-none"
                   />
                   <button
                     type="button"
@@ -425,7 +425,7 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
             <div className="flex items-center justify-between">
               <label
                 htmlFor="worklog-show"
-                className="text-xs font-bold text-zinc-500 dark:text-zinc-400 tracking-wide"
+                className="text-[11px] uppercase tracking-wider font-semibold text-zinc-500 dark:text-zinc-400"
               >
                 Show
               </label>
@@ -451,7 +451,7 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
               }}
               placeholder="e.g., Rahasya Nagar, Mahabharat AI..."
               autoComplete="off"
-              className={`w-full h-12 px-4 rounded-2xl fl-nested text-sm font-semibold text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none transition-colors ${
+              className={`w-full h-12 px-4 rounded-[18px] fl-nested text-[16px] sm:text-sm font-semibold text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none transition-colors ${
                 errors.show
                   ? 'border-red-500 focus:border-red-500'
                   : 'focus:border-zinc-900 dark:focus:border-[#E5F73B]'
@@ -490,10 +490,10 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
         </section>
 
         {/* 4. EPISODE NO. & DURATION (MULTI-EPISODE DYNAMIC BUILDER) */}
-        <section className="fl-card p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <section className="fl-card p-3.5 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
             <div>
-              <h2 className="text-xs font-bold text-zinc-500 dark:text-zinc-400 tracking-wide">
+              <h2 className="text-[11px] uppercase tracking-wider font-semibold text-zinc-500 dark:text-zinc-400">
                 Episodes &amp; Durations
               </h2>
               <p className="text-[11px] text-zinc-500 dark:text-zinc-500 mt-0.5">
@@ -507,36 +507,36 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
             )}
           </div>
 
-          <div data-testid="episode-builder-rows" className="space-y-3">
+          <div data-testid="episode-builder-rows" data-no-swipe="true" className="space-y-2.5">
             {episodeRows.map((row, index) => (
               <div
                 key={row.id}
-                className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-white/[0.025] border border-zinc-200/80 dark:border-white/[0.06] flex flex-col sm:flex-row sm:items-center gap-3"
+                className="p-2.5 sm:p-3.5 rounded-[18px] bg-zinc-50 dark:bg-white/[0.025] border border-zinc-200/80 dark:border-white/[0.07] flex items-end gap-1.5 sm:gap-2.5 min-w-0"
               >
                 {/* Episode No. */}
                 <div className="flex-1 min-w-0">
                   <label
                     htmlFor={`ep-no-${row.id}`}
-                    className="block text-[10px] font-bold text-zinc-500 dark:text-zinc-400 mb-1"
+                    className="block text-[10px] sm:text-[11px] uppercase tracking-wider font-semibold text-zinc-500 dark:text-zinc-400 mb-1 truncate"
                   >
-                    Episode {index + 1} No.
+                    Ep {index + 1} No.
                   </label>
                   <input
                     id={`ep-no-${row.id}`}
                     type="text"
                     value={row.episodeNo}
                     onChange={(e) => updateEpisodeRow(row.id, { episodeNo: e.target.value })}
-                    placeholder={index === 0 ? 'e.g., Ep 14' : 'e.g., Ep 15'}
-                    className="w-full h-11 px-3.5 rounded-xl fl-nested font-mono text-sm font-semibold text-zinc-950 dark:text-white placeholder:font-sans placeholder:font-normal placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
+                    placeholder={index === 0 ? 'Ep 14' : 'Ep 15'}
+                    className="w-full h-11 px-2.5 sm:px-3.5 rounded-[14px] fl-nested font-mono text-[16px] sm:text-sm font-semibold text-zinc-950 dark:text-white placeholder:font-sans placeholder:font-normal placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
                   />
                 </div>
 
-                {/* Duration MIN : SEC */}
-                <div className="flex items-end gap-2 shrink-0">
-                  <div className="w-[82px]">
+                {/* Duration MIN : SEC + Delete */}
+                <div className="flex items-end gap-1 sm:gap-2 shrink-0">
+                  <div className="w-[56px] sm:w-[76px]">
                     <label
                       htmlFor={`ep-min-${row.id}`}
-                      className="block text-center text-[10px] font-mono font-semibold text-zinc-500 dark:text-zinc-400 mb-1"
+                      className="block text-center text-[10px] uppercase tracking-wider font-mono font-semibold text-zinc-500 dark:text-zinc-400 mb-1"
                     >
                       MIN
                     </label>
@@ -556,18 +556,18 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
                       }}
                       placeholder="00"
                       aria-label={`Episode ${index + 1} minutes`}
-                      className="w-full h-11 px-2 rounded-xl fl-nested text-center font-mono text-lg font-bold tabular-nums text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
+                      className="w-full h-11 px-1 sm:px-2 rounded-[14px] fl-nested text-center font-mono text-[16px] sm:text-lg font-bold tabular-nums text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
                     />
                   </div>
 
-                  <span className="font-mono text-xl font-bold text-zinc-400 dark:text-zinc-500 pb-2">
+                  <span className="font-mono text-base sm:text-xl font-bold text-zinc-400 dark:text-zinc-500 pb-2.5 select-none">
                     :
                   </span>
 
-                  <div className="w-[82px]">
+                  <div className="w-[56px] sm:w-[76px]">
                     <label
                       htmlFor={`ep-sec-${row.id}`}
-                      className="block text-center text-[10px] font-mono font-semibold text-zinc-500 dark:text-zinc-400 mb-1"
+                      className="block text-center text-[10px] uppercase tracking-wider font-mono font-semibold text-zinc-500 dark:text-zinc-400 mb-1"
                     >
                       SEC
                     </label>
@@ -587,7 +587,7 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
                       }}
                       placeholder="00"
                       aria-label={`Episode ${index + 1} seconds`}
-                      className="w-full h-11 px-2 rounded-xl fl-nested text-center font-mono text-lg font-bold tabular-nums text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
+                      className="w-full h-11 px-1 sm:px-2 rounded-[14px] fl-nested text-center font-mono text-[16px] sm:text-lg font-bold tabular-nums text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
                     />
                   </div>
 
@@ -596,7 +596,7 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
                       type="button"
                       onClick={() => handleRemoveEpisodeRow(row.id)}
                       aria-label={`Remove episode row ${index + 1}`}
-                      className="w-11 h-11 rounded-xl fl-nested hover:border-red-500/40 hover:bg-red-500/10 text-zinc-500 hover:text-red-600 dark:hover:text-red-400 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                      className="w-9 sm:w-11 h-11 rounded-[14px] fl-nested hover:border-red-500/40 hover:bg-red-500/10 text-zinc-500 hover:text-red-600 dark:hover:text-red-400 flex items-center justify-center transition-colors cursor-pointer shrink-0"
                     >
                       <Trash2 className="w-4 h-4" aria-hidden="true" />
                     </button>
@@ -654,9 +654,9 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
         </section>
 
         {/* 5. CREATIVE & REVISION FREE-TEXT FIELDS (STRICTLY WRITABLE TEXT INPUTS) */}
-        <section className="fl-card p-5 space-y-4">
+        <section className="fl-card p-4 sm:p-5 space-y-4">
           <div>
-            <h2 className="text-xs font-bold text-zinc-500 dark:text-zinc-400 tracking-wide">
+            <h2 className="text-[11px] uppercase tracking-wider font-semibold text-zinc-500 dark:text-zinc-400">
               Creative &amp; Revision Notes
             </h2>
             <p className="text-[11px] text-zinc-500 dark:text-zinc-500 mt-0.5">
@@ -665,10 +665,10 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 min-w-0">
               <label
                 htmlFor="worklog-creations"
-                className="block text-xs font-bold text-emerald-700 dark:text-emerald-300"
+                className="block text-[11px] uppercase tracking-wider font-semibold text-emerald-700 dark:text-emerald-300"
               >
                 Creations
               </label>
@@ -681,14 +681,14 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
                   setErrors((prev) => ({ ...prev, episodes: undefined }));
                 }}
                 placeholder="What did you create? e.g., 3 AI character scenes, intro hook, lip-sync pass..."
-                className="w-full p-3.5 rounded-2xl fl-nested text-sm leading-relaxed text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] resize-y transition-colors"
+                className="w-full p-3.5 rounded-[18px] fl-nested text-[16px] sm:text-sm leading-relaxed text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] resize-y transition-colors"
               />
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 min-w-0">
               <label
                 htmlFor="worklog-corrections"
-                className="block text-xs font-bold text-amber-700 dark:text-amber-300"
+                className="block text-[11px] uppercase tracking-wider font-semibold text-amber-700 dark:text-amber-300"
               >
                 Corrections
               </label>
@@ -701,14 +701,14 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
                   setErrors((prev) => ({ ...prev, episodes: undefined }));
                 }}
                 placeholder="Regular edits or fixes made..."
-                className="w-full p-3.5 rounded-2xl fl-nested text-sm leading-relaxed text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] resize-y transition-colors"
+                className="w-full p-3.5 rounded-[18px] fl-nested text-[16px] sm:text-sm leading-relaxed text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] resize-y transition-colors"
               />
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 min-w-0">
               <label
                 htmlFor="worklog-extra-corrections"
-                className="block text-xs font-bold text-rose-700 dark:text-rose-300"
+                className="block text-[11px] uppercase tracking-wider font-semibold text-rose-700 dark:text-rose-300"
               >
                 Extra Corrections
               </label>
@@ -721,14 +721,14 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
                   setErrors((prev) => ({ ...prev, episodes: undefined }));
                 }}
                 placeholder="Extra client revisions or re-renders..."
-                className="w-full p-3.5 rounded-2xl fl-nested text-sm leading-relaxed text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] resize-y transition-colors"
+                className="w-full p-3.5 rounded-[18px] fl-nested text-[16px] sm:text-sm leading-relaxed text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] resize-y transition-colors"
               />
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 min-w-0">
               <label
                 htmlFor="worklog-description"
-                className="block text-xs font-bold text-zinc-600 dark:text-zinc-300"
+                className="block text-[11px] uppercase tracking-wider font-semibold text-zinc-600 dark:text-zinc-300"
               >
                 Description
               </label>
@@ -741,7 +741,7 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
                   setErrors((prev) => ({ ...prev, episodes: undefined }));
                 }}
                 placeholder="Overall workflow notes, AI tools used, remarks..."
-                className="w-full p-3.5 rounded-2xl fl-nested text-sm leading-relaxed text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] resize-y transition-colors"
+                className="w-full p-3.5 rounded-[18px] fl-nested text-[16px] sm:text-sm leading-relaxed text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] resize-y transition-colors"
               />
             </div>
           </div>

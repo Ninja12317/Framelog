@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CalendarDays,
   Download,
@@ -65,7 +65,15 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   const [selectedBrand, setSelectedBrand] = useState('All');
   const [selectedShow, setSelectedShow] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [viewMode, setViewMode] = useState<'grouped' | 'table'>('grouped');
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
 
   const availableShows = useMemo(() => {
     const set = new Set<string>();
@@ -85,10 +93,10 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
         customEnd,
         brand: selectedBrand,
         show: selectedShow,
-        searchQuery,
+        searchQuery: debouncedSearch,
         todayIso,
       }),
-    [logs, preset, customStart, customEnd, selectedBrand, selectedShow, searchQuery, todayIso]
+    [logs, preset, customStart, customEnd, selectedBrand, selectedShow, debouncedSearch, todayIso]
   );
 
   const summary = useMemo(() => calculateFilteredSummary(filteredLogs), [filteredLogs]);
@@ -161,9 +169,9 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
       </header>
 
       {/* 1. FILTER & SEARCH BAR */}
-      <section aria-label="History filters" className="fl-card p-5 space-y-4">
+      <section aria-label="History filters" className="fl-card p-4 sm:p-5 space-y-4">
         {/* Time Presets */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div data-no-swipe="true" className="flex flex-wrap items-center gap-2">
           {TIME_PRESETS.map((p) => {
             const active = preset === p.id;
             return (
@@ -187,10 +195,10 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
         {/* Custom Date Range Pickers */}
         {preset === 'custom' && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 animate-panel-enter">
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor="history-start-date"
-                className="block text-[11px] font-bold text-zinc-500 dark:text-zinc-400 mb-1"
+                className="block text-[11px] uppercase tracking-wider font-semibold text-zinc-500 dark:text-zinc-400 mb-1"
               >
                 Start Date
               </label>
@@ -199,13 +207,13 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                 type="date"
                 value={customStart}
                 onChange={(e) => setCustomStart(e.target.value)}
-                className="w-full h-11 px-3.5 rounded-2xl fl-nested font-mono text-xs font-semibold text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
+                className="w-full h-11 px-3.5 rounded-[18px] fl-nested font-mono text-[16px] sm:text-xs font-semibold text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor="history-end-date"
-                className="block text-[11px] font-bold text-zinc-500 dark:text-zinc-400 mb-1"
+                className="block text-[11px] uppercase tracking-wider font-semibold text-zinc-500 dark:text-zinc-400 mb-1"
               >
                 End Date
               </label>
@@ -214,7 +222,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                 type="date"
                 value={customEnd}
                 onChange={(e) => setCustomEnd(e.target.value)}
-                className="w-full h-11 px-3.5 rounded-2xl fl-nested font-mono text-xs font-semibold text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
+                className="w-full h-11 px-3.5 rounded-[18px] fl-nested font-mono text-[16px] sm:text-xs font-semibold text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
               />
             </div>
           </div>
@@ -222,7 +230,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
 
         {/* Search + Brand + Show Dropdowns */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          <div className="md:col-span-6 relative">
+          <div className="md:col-span-6 relative min-w-0">
             <Search
               className="w-4 h-4 text-zinc-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"
               aria-hidden="true"
@@ -233,12 +241,15 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search show, episode no., creations, corrections, notes..."
               aria-label="Search history logs"
-              className="w-full h-11 pl-11 pr-9 rounded-2xl fl-nested text-sm text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
+              className="w-full h-11 pl-11 pr-9 rounded-[18px] fl-nested text-[16px] sm:text-sm text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
             />
             {searchQuery && (
               <button
                 type="button"
-                onClick={() => setSearchQuery('')}
+                onClick={() => {
+                  setSearchQuery('');
+                  setDebouncedSearch('');
+                }}
                 aria-label="Clear history search"
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
               >
@@ -247,7 +258,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
             )}
           </div>
 
-          <div className="md:col-span-3">
+          <div className="md:col-span-3 min-w-0">
             <label htmlFor="history-brand-filter" className="sr-only">
               Filter by Brand
             </label>
@@ -258,7 +269,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                 setSelectedBrand(e.target.value);
                 setSelectedShow('All');
               }}
-              className="w-full h-11 px-3.5 rounded-2xl fl-nested text-xs font-semibold text-zinc-900 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] cursor-pointer"
+              className="w-full h-11 px-3.5 rounded-[18px] fl-nested text-[16px] sm:text-xs font-semibold text-zinc-900 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] cursor-pointer"
             >
               <option value="All">All Brands</option>
               {brands.map((b) => (
@@ -269,7 +280,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
             </select>
           </div>
 
-          <div className="md:col-span-3">
+          <div className="md:col-span-3 min-w-0">
             <label htmlFor="history-show-filter" className="sr-only">
               Filter by Show
             </label>
@@ -277,7 +288,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
               id="history-show-filter"
               value={selectedShow}
               onChange={(e) => setSelectedShow(e.target.value)}
-              className="w-full h-11 px-3.5 rounded-2xl fl-nested text-xs font-semibold text-zinc-900 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] cursor-pointer"
+              className="w-full h-11 px-3.5 rounded-[18px] fl-nested text-[16px] sm:text-xs font-semibold text-zinc-900 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] cursor-pointer"
             >
               {availableShows.map((s) => (
                 <option key={s} value={s}>
@@ -454,7 +465,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
           ))}
         </div>
       ) : (
-        <div data-testid="history-compact-table" className="fl-card overflow-hidden">
+        <div data-testid="history-compact-table" data-no-swipe="true" className="fl-card overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse min-w-[760px]">
               <thead>

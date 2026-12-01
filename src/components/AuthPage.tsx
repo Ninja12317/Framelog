@@ -160,7 +160,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   const isBusy = submitting || googleLoading;
 
   return (
-    <div className="min-h-dvh w-full flex flex-col lg:grid lg:grid-cols-2 overflow-x-hidden bg-[#F3F4F6] dark:bg-[#08080A] text-zinc-950 dark:text-white">
+    <div className="min-h-dvh w-full flex flex-col lg:grid lg:grid-cols-2 overflow-x-clip bg-[#F3F4F6] dark:bg-[#08080A] text-zinc-950 dark:text-white">
       {/* LEFT 50% (DESKTOP lg+): EDGE-TO-EDGE OBSIDIAN VISUAL BRAND SHOWCASE */}
       <aside className="hidden lg:flex relative flex-col justify-between min-h-dvh p-10 xl:p-14 bg-[#08080A] text-white border-r border-white/[0.08] overflow-hidden">
         {/* Monochrome Video-Editing Studio Full-Bleed Background Blend */}
@@ -464,7 +464,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="Aarav Sharma"
                     disabled={isBusy}
-                    className="w-full h-12 pl-11 pr-4 rounded-2xl bg-white dark:bg-[#16161C] border border-zinc-200 dark:border-white/[0.1] text-sm font-medium text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] transition-colors"
+                    className="w-full h-12 pl-11 pr-4 rounded-[18px] bg-white dark:bg-[#16161C] border border-zinc-200 dark:border-white/[0.1] text-[16px] sm:text-sm font-medium text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] transition-colors"
                   />
                 </div>
               </div>
@@ -490,7 +490,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="creator@studio.com"
                   disabled={isBusy}
-                  className="w-full h-12 pl-11 pr-4 rounded-2xl bg-white dark:bg-[#16161C] border border-zinc-200 dark:border-white/[0.1] text-sm font-medium text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] transition-colors"
+                  className="w-full h-12 pl-11 pr-4 rounded-[18px] bg-white dark:bg-[#16161C] border border-zinc-200 dark:border-white/[0.1] text-[16px] sm:text-sm font-medium text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] transition-colors"
                 />
               </div>
             </div>
@@ -527,7 +527,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder={mode === 'signup' ? 'At least 6 characters' : 'Enter your password'}
                     disabled={isBusy}
-                    className="w-full h-12 pl-11 pr-12 rounded-2xl bg-white dark:bg-[#16161C] border border-zinc-200 dark:border-white/[0.1] text-sm font-medium text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] transition-colors"
+                    className="w-full h-12 pl-11 pr-12 rounded-[18px] bg-white dark:bg-[#16161C] border border-zinc-200 dark:border-white/[0.1] text-[16px] sm:text-sm font-medium text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] transition-colors"
                   />
                   <button
                     type="button"
@@ -602,8 +602,11 @@ export const AuthPage: React.FC<AuthPageProps> = ({
         </div>
 
         {/* Bottom Footnote */}
-        <div className="relative z-10 w-full flex items-center justify-center lg:justify-between text-[11px] text-zinc-500">
-          <span>FrameLog · AI Video Work Logger</span>
+        <div className="relative z-10 w-full flex flex-wrap items-center justify-center lg:justify-between gap-x-4 gap-y-1.5 text-xs text-zinc-500">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#E5F73B]" aria-hidden="true" />
+            <span>Built by Nihal Pawar</span>
+          </span>
           {onOpenIntro && (
             <button
               type="button"

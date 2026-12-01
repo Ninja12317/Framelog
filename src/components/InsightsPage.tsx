@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  DailyBarPoint,
   HeatmapDay,
   InsightsPeriod,
   ThemeMode,
@@ -87,6 +88,225 @@ function getHeatmapCellClass(day: HeatmapDay): string {
       return 'bg-[#B4C900] dark:bg-[#E5F73B] border border-[#8E9F00] dark:border-[#E5F73B] shadow-[0_0_8px_rgba(229,247,59,0.35)]';
   }
 }
+
+interface BrandBreakdownItem {
+  brand: string;
+  totalSeconds: number;
+  episodeCount: number;
+  sharePercent: number;
+}
+
+const DailyOutputChartCard = React.memo<{
+  dailySeries: DailyBarPoint[];
+  totalSeconds: number;
+  isDark: boolean;
+}>(({ dailySeries, totalSeconds, isDark }) => (
+  <section
+    data-no-swipe="true"
+    className="lg:col-span-7 fl-card p-5 sm:p-6 flex flex-col min-w-0"
+  >
+    <div className="flex items-center justify-between gap-3 mb-4">
+      <div className="min-w-0">
+        <h2 className="text-base font-bold text-zinc-950 dark:text-white">
+          Daily Production Output
+        </h2>
+        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+          Minutes logged per day across selected period
+        </p>
+      </div>
+      <span className="px-3 py-1 rounded-full fl-nested font-mono text-xs font-bold text-zinc-900 dark:text-[#E5F73B] tabular-nums shrink-0">
+        {formatShortDuration(totalSeconds)}
+      </span>
+    </div>
+
+    <div className="h-[250px] w-full min-w-0">
+      {dailySeries.length === 0 || totalSeconds === 0 ? (
+        <div className="h-full flex items-center justify-center text-xs text-zinc-500 dark:text-zinc-400">
+          No output logged in this timeframe.
+        </div>
+      ) : (
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={dailySeries} margin={{ top: 8, right: 6, left: -18, bottom: 0 }}>
+            <CartesianGrid
+              vertical={false}
+              strokeDasharray="3 3"
+              stroke={isDark ? 'rgba(255,255,255,0.07)' : 'rgba(17,17,20,0.08)'}
+            />
+            <XAxis
+              dataKey="label"
+              tick={{
+                fill: isDark ? '#A1A1AA' : '#52525B',
+                fontSize: 11,
+                fontFamily: 'JetBrains Mono, monospace',
+              }}
+              axisLine={false}
+              tickLine={false}
+              interval="preserveStartEnd"
+            />
+            <YAxis
+              tick={{
+                fill: '#71717A',
+                fontSize: 11,
+                fontFamily: 'JetBrains Mono, monospace',
+              }}
+              axisLine={false}
+              tickLine={false}
+              unit="m"
+            />
+            <Tooltip
+              cursor={{
+                fill: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(17,17,20,0.04)',
+              }}
+              content={({ active, payload }) => {
+                if (!active || !payload || payload.length === 0) return null;
+                const pt = payload[0].payload as {
+                  date: string;
+                  totalSeconds: number;
+                  episodeCount: number;
+                };
+                return (
+                  <div className="rounded-2xl px-3.5 py-2.5 bg-[#111114] text-white border border-white/15 shadow-xl text-xs">
+                    <p className="font-semibold text-zinc-300">{formatReadableDate(pt.date)}</p>
+                    <p className="mt-1 font-mono font-bold text-[#E5F73B] tabular-nums">
+                      {formatShortDuration(pt.totalSeconds)}
+                    </p>
+                    <p className="text-[11px] text-zinc-400 tabular-nums">
+                      {pt.episodeCount} {pt.episodeCount === 1 ? 'episode' : 'episodes'}
+                    </p>
+                  </div>
+                );
+              }}
+            />
+            <Bar
+              dataKey="minutes"
+              fill={isDark ? '#E5F73B' : '#111114'}
+              radius={[8, 8, 2, 2]}
+              maxBarSize={28}
+            />
+          </BarChart>
+        </ResponsiveContainer>
+      )}
+    </div>
+  </section>
+));
+
+DailyOutputChartCard.displayName = 'DailyOutputChartCard';
+
+const PlatformBreakdownCard = React.memo<{
+  brandBreakdown: BrandBreakdownItem[];
+  episodeCount: number;
+  donutColors: string[];
+}>(({ brandBreakdown, episodeCount, donutColors }) => (
+  <section
+    data-no-swipe="true"
+    className="lg:col-span-5 fl-card p-5 sm:p-6 flex flex-col min-w-0"
+  >
+    <div className="mb-3">
+      <h2 className="text-base font-bold text-zinc-950 dark:text-white">Platform Breakdown</h2>
+      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+        Hours, episode volume &amp; share by brand
+      </p>
+    </div>
+
+    {brandBreakdown.length === 0 ? (
+      <div className="flex-1 min-h-[220px] flex items-center justify-center text-xs text-zinc-500 dark:text-zinc-400">
+        No platform activity in this timeframe.
+      </div>
+    ) : (
+      <div className="flex-1 flex flex-col justify-between gap-4">
+        <div className="h-[180px] w-full min-w-0 relative">
+          <ResponsiveContainer width="100%" height="100%">
+            <PieChart>
+              <Pie
+                data={brandBreakdown}
+                dataKey="totalSeconds"
+                nameKey="brand"
+                cx="50%"
+                cy="50%"
+                innerRadius={52}
+                outerRadius={78}
+                paddingAngle={3}
+                stroke="none"
+              >
+                {brandBreakdown.map((entry, idx) => (
+                  <Cell key={entry.brand} fill={donutColors[idx % donutColors.length]} />
+                ))}
+              </Pie>
+              <Tooltip
+                content={({ active, payload }) => {
+                  if (!active || !payload || payload.length === 0) return null;
+                  const item = payload[0].payload as BrandBreakdownItem;
+                  return (
+                    <div className="rounded-2xl px-3.5 py-2 bg-[#111114] text-white border border-white/15 shadow-xl text-xs">
+                      <p className="font-bold">{item.brand}</p>
+                      <p className="font-mono text-[#E5F73B] font-bold tabular-nums mt-0.5">
+                        {formatShortDuration(item.totalSeconds)} ({item.sharePercent}%)
+                      </p>
+                      <p className="text-[11px] text-zinc-400">
+                        {item.episodeCount} {item.episodeCount === 1 ? 'episode' : 'episodes'}
+                      </p>
+                    </div>
+                  );
+                }}
+              />
+            </PieChart>
+          </ResponsiveContainer>
+
+          {/* Center Donut Readout */}
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+            <span className="font-mono text-lg font-extrabold text-zinc-950 dark:text-white tabular-nums">
+              {episodeCount}
+            </span>
+            <span className="text-[10px] font-semibold text-zinc-500 dark:text-zinc-400">
+              {episodeCount === 1 ? 'EPISODE' : 'EPISODES'}
+            </span>
+          </div>
+        </div>
+
+        {/* Platform Share Bars */}
+        <div className="space-y-2.5">
+          {brandBreakdown.slice(0, 5).map((item, idx) => (
+            <div key={item.brand} className="space-y-1">
+              <div className="flex items-center justify-between text-xs gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: donutColors[idx % donutColors.length] }}
+                  />
+                  <span className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                    {item.brand}
+                  </span>
+                  <span className="text-[11px] text-zinc-500 tabular-nums shrink-0">
+                    {item.episodeCount} ep
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 font-mono tabular-nums shrink-0">
+                  <span className="font-bold text-zinc-950 dark:text-white">
+                    {formatShortDuration(item.totalSeconds)}
+                  </span>
+                  <span className="text-[11px] text-zinc-500 w-8 text-right">
+                    {item.sharePercent}%
+                  </span>
+                </div>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-zinc-200/80 dark:bg-white/[0.06] overflow-hidden">
+                <div
+                  className="h-full rounded-full transition-all duration-300"
+                  style={{
+                    width: `${Math.max(4, item.sharePercent)}%`,
+                    backgroundColor: donutColors[idx % donutColors.length],
+                  }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    )}
+  </section>
+));
+
+PlatformBreakdownCard.displayName = 'PlatformBreakdownCard';
 
 export const InsightsPage: React.FC<InsightsPageProps> = ({
   logs,
@@ -206,6 +426,7 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
         <div
           role="tablist"
           aria-label="Analytics timeframe"
+          data-no-swipe="true"
           className="inline-flex flex-wrap items-center gap-1.5 p-1.5 rounded-full fl-card self-start md:self-auto"
         >
           {PERIOD_OPTIONS.map((opt) => {
@@ -338,7 +559,7 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
                 step={0.5}
                 value={goalHoursInput}
                 onChange={(e) => setGoalHoursInput(e.target.value)}
-                className="w-full h-10 px-3.5 rounded-xl fl-nested font-mono text-sm font-bold text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
+                className="w-full h-10 px-3.5 rounded-xl fl-nested font-mono text-[16px] sm:text-sm font-bold text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
               />
             </div>
 
@@ -357,7 +578,7 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
                 step={5}
                 value={dailyTargetInput}
                 onChange={(e) => setDailyTargetInput(e.target.value)}
-                className="w-full h-10 px-3.5 rounded-xl fl-nested font-mono text-sm font-bold text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
+                className="w-full h-10 px-3.5 rounded-xl fl-nested font-mono text-[16px] sm:text-sm font-bold text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
               />
             </div>
 
@@ -487,7 +708,7 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
                 </div>
               </div>
 
-              <div className="overflow-x-auto pb-1">
+              <div data-no-swipe="true" className="overflow-x-auto pb-1">
                 <div className="inline-flex items-start gap-2 min-w-full sm:min-w-0">
                   {/* Weekday labels */}
                   <div className="grid grid-rows-7 gap-1.5 pr-1 text-[10px] font-mono text-zinc-500 dark:text-zinc-500 shrink-0">
@@ -545,214 +766,16 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
 
           {/* 3. LIVE RECHARTS VISUALIZATIONS: DAILY OUTPUT BAR CHART + PLATFORM DONUT */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            {/* Daily Output Bar Chart */}
-            <section className="lg:col-span-7 fl-card p-5 sm:p-6 flex flex-col">
-              <div className="flex items-center justify-between gap-3 mb-4">
-                <div>
-                  <h2 className="text-base font-bold text-zinc-950 dark:text-white">
-                    Daily Production Output
-                  </h2>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Minutes logged per day across selected period
-                  </p>
-                </div>
-                <span className="px-3 py-1 rounded-full fl-nested font-mono text-xs font-bold text-zinc-900 dark:text-[#E5F73B] tabular-nums">
-                  {formatShortDuration(periodSummary.totalSeconds)}
-                </span>
-              </div>
-
-              <div className="h-[250px] w-full min-w-0">
-                {dailySeries.length === 0 || periodSummary.totalSeconds === 0 ? (
-                  <div className="h-full flex items-center justify-center text-xs text-zinc-500 dark:text-zinc-400">
-                    No output logged in this timeframe.
-                  </div>
-                ) : (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart
-                      data={dailySeries}
-                      margin={{ top: 8, right: 6, left: -18, bottom: 0 }}
-                    >
-                      <CartesianGrid
-                        vertical={false}
-                        strokeDasharray="3 3"
-                        stroke={isDark ? 'rgba(255,255,255,0.07)' : 'rgba(17,17,20,0.08)'}
-                      />
-                      <XAxis
-                        dataKey="label"
-                        tick={{
-                          fill: isDark ? '#A1A1AA' : '#52525B',
-                          fontSize: 11,
-                          fontFamily: 'JetBrains Mono, monospace',
-                        }}
-                        axisLine={false}
-                        tickLine={false}
-                        interval="preserveStartEnd"
-                      />
-                      <YAxis
-                        tick={{
-                          fill: isDark ? '#71717A' : '#71717A',
-                          fontSize: 11,
-                          fontFamily: 'JetBrains Mono, monospace',
-                        }}
-                        axisLine={false}
-                        tickLine={false}
-                        unit="m"
-                      />
-                      <Tooltip
-                        cursor={{
-                          fill: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(17,17,20,0.04)',
-                        }}
-                        content={({ active, payload }) => {
-                          if (!active || !payload || payload.length === 0) return null;
-                          const pt = payload[0].payload as {
-                            date: string;
-                            totalSeconds: number;
-                            episodeCount: number;
-                          };
-                          return (
-                            <div className="rounded-2xl px-3.5 py-2.5 bg-[#111114] text-white border border-white/15 shadow-xl text-xs">
-                              <p className="font-semibold text-zinc-300">
-                                {formatReadableDate(pt.date)}
-                              </p>
-                              <p className="mt-1 font-mono font-bold text-[#E5F73B] tabular-nums">
-                                {formatShortDuration(pt.totalSeconds)}
-                              </p>
-                              <p className="text-[11px] text-zinc-400 tabular-nums">
-                                {pt.episodeCount}{' '}
-                                {pt.episodeCount === 1 ? 'episode' : 'episodes'}
-                              </p>
-                            </div>
-                          );
-                        }}
-                      />
-                      <Bar
-                        dataKey="minutes"
-                        fill={isDark ? '#E5F73B' : '#111114'}
-                        radius={[8, 8, 2, 2]}
-                        maxBarSize={28}
-                      />
-                    </BarChart>
-                  </ResponsiveContainer>
-                )}
-              </div>
-            </section>
-
-            {/* Platform / Brand Breakdown Donut + Share List */}
-            <section className="lg:col-span-5 fl-card p-5 sm:p-6 flex flex-col">
-              <div className="mb-3">
-                <h2 className="text-base font-bold text-zinc-950 dark:text-white">
-                  Platform Breakdown
-                </h2>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                  Hours, episode volume &amp; share by brand
-                </p>
-              </div>
-
-              {brandBreakdown.length === 0 ? (
-                <div className="flex-1 min-h-[220px] flex items-center justify-center text-xs text-zinc-500 dark:text-zinc-400">
-                  No platform activity in this timeframe.
-                </div>
-              ) : (
-                <div className="flex-1 flex flex-col justify-between gap-4">
-                  <div className="h-[180px] w-full min-w-0 relative">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie
-                          data={brandBreakdown}
-                          dataKey="totalSeconds"
-                          nameKey="brand"
-                          cx="50%"
-                          cy="50%"
-                          innerRadius={52}
-                          outerRadius={78}
-                          paddingAngle={3}
-                          stroke="none"
-                        >
-                          {brandBreakdown.map((entry, idx) => (
-                            <Cell
-                              key={entry.brand}
-                              fill={donutColors[idx % donutColors.length]}
-                            />
-                          ))}
-                        </Pie>
-                        <Tooltip
-                          content={({ active, payload }) => {
-                            if (!active || !payload || payload.length === 0) return null;
-                            const item = payload[0].payload as {
-                              brand: string;
-                              totalSeconds: number;
-                              episodeCount: number;
-                              sharePercent: number;
-                            };
-                            return (
-                              <div className="rounded-2xl px-3.5 py-2 bg-[#111114] text-white border border-white/15 shadow-xl text-xs">
-                                <p className="font-bold">{item.brand}</p>
-                                <p className="font-mono text-[#E5F73B] font-bold tabular-nums mt-0.5">
-                                  {formatShortDuration(item.totalSeconds)} ({item.sharePercent}%)
-                                </p>
-                                <p className="text-[11px] text-zinc-400">
-                                  {item.episodeCount}{' '}
-                                  {item.episodeCount === 1 ? 'episode' : 'episodes'}
-                                </p>
-                              </div>
-                            );
-                          }}
-                        />
-                      </PieChart>
-                    </ResponsiveContainer>
-
-                    {/* Center Donut Readout */}
-                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                      <span className="font-mono text-lg font-extrabold text-zinc-950 dark:text-white tabular-nums">
-                        {periodSummary.episodeCount}
-                      </span>
-                      <span className="text-[10px] font-semibold text-zinc-500 dark:text-zinc-400">
-                        {periodSummary.episodeCount === 1 ? 'EPISODE' : 'EPISODES'}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Platform Share Bars */}
-                  <div className="space-y-2.5">
-                    {brandBreakdown.slice(0, 5).map((item, idx) => (
-                      <div key={item.brand} className="space-y-1">
-                        <div className="flex items-center justify-between text-xs gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span
-                              className="w-2.5 h-2.5 rounded-full shrink-0"
-                              style={{ backgroundColor: donutColors[idx % donutColors.length] }}
-                            />
-                            <span className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
-                              {item.brand}
-                            </span>
-                            <span className="text-[11px] text-zinc-500 tabular-nums shrink-0">
-                              {item.episodeCount} ep
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2 font-mono tabular-nums shrink-0">
-                            <span className="font-bold text-zinc-950 dark:text-white">
-                              {formatShortDuration(item.totalSeconds)}
-                            </span>
-                            <span className="text-[11px] text-zinc-500 w-8 text-right">
-                              {item.sharePercent}%
-                            </span>
-                          </div>
-                        </div>
-                        <div className="h-1.5 w-full rounded-full bg-zinc-200/80 dark:bg-white/[0.06] overflow-hidden">
-                          <div
-                            className="h-full rounded-full transition-all duration-300"
-                            style={{
-                              width: `${Math.max(4, item.sharePercent)}%`,
-                              backgroundColor: donutColors[idx % donutColors.length],
-                            }}
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </section>
+            <DailyOutputChartCard
+              dailySeries={dailySeries}
+              totalSeconds={periodSummary.totalSeconds}
+              isDark={isDark}
+            />
+            <PlatformBreakdownCard
+              brandBreakdown={brandBreakdown}
+              episodeCount={periodSummary.episodeCount}
+              donutColors={donutColors}
+            />
           </div>
 
           {/* 4. TOP SHOWS LEADERBOARD */}

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   ChevronLeft,
@@ -8,16 +8,19 @@ import {
   Flame,
   Home,
   Moon,
-  Plus,
+  PlusCircle,
   Sun,
+  Users,
   WifiOff,
   X,
 } from 'lucide-react';
 import type { MonthlySummary, NavTab, ThemeMode } from '../types/workLog';
 import { formatHeroDuration } from '../utils/metrics';
+import { TAB_ORDER } from '../utils/swipeLogic';
 import { BrandLogo } from './BrandLogo';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { useSwipeTabs } from '../hooks/useSwipeTabs';
 
 interface NavigationShellProps {
   activeTab: NavTab;
@@ -28,6 +31,7 @@ interface NavigationShellProps {
   photoURL?: string;
   theme: ThemeMode;
   dailyStreak: number;
+  swipeDisabled?: boolean;
   onPrevMonth: () => void;
   onNextMonth: () => void;
   onToggleTheme: () => void;
@@ -38,13 +42,16 @@ interface NavigationShellProps {
 const NAV_ITEMS: Array<{
   id: NavTab;
   label: string;
+  compactLabel: string;
   mobileIcon: React.FC<{ className?: string }>;
   desktopIcon: React.FC<{ className?: string }>;
+  isSoon?: boolean;
 }> = [
-  { id: 'dashboard', label: 'Dashboard', mobileIcon: Home, desktopIcon: Home },
-  { id: 'log', label: 'Log Work', mobileIcon: Plus, desktopIcon: Plus },
-  { id: 'history', label: 'History', mobileIcon: Clock, desktopIcon: Clock },
-  { id: 'insights', label: 'Insights', mobileIcon: Flame, desktopIcon: BarChart3 },
+  { id: 'dashboard', label: 'Dashboard', compactLabel: 'Home', mobileIcon: Home, desktopIcon: Home },
+  { id: 'log', label: 'Log Work', compactLabel: 'Log', mobileIcon: PlusCircle, desktopIcon: PlusCircle },
+  { id: 'history', label: 'History', compactLabel: 'History', mobileIcon: Clock, desktopIcon: Clock },
+  { id: 'insights', label: 'Insights', compactLabel: 'Insights', mobileIcon: Flame, desktopIcon: BarChart3 },
+  { id: 'teams', label: 'Teams', compactLabel: 'Teams', mobileIcon: Users, desktopIcon: Users, isSoon: true },
 ];
 
 export const PWAInstallAction: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
@@ -142,6 +149,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
   photoURL,
   theme,
   dailyStreak,
+  swipeDisabled = false,
   onPrevMonth,
   onNextMonth,
   onToggleTheme,
@@ -150,10 +158,36 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
 }) => {
   const isOnline = useOnlineStatus();
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const [transitionDir, setTransitionDir] = useState<'none' | 'left' | 'right'>('none');
+  const prevTabRef = useRef<NavTab>(activeTab);
 
   useEffect(() => {
     setAvatarFailed(false);
   }, [photoURL]);
+
+  // Track tab direction for smooth directional transitions when navigating via tap or swipe
+  useEffect(() => {
+    if (prevTabRef.current !== activeTab) {
+      const prevIdx = TAB_ORDER.indexOf(prevTabRef.current);
+      const nextIdx = TAB_ORDER.indexOf(activeTab);
+      setTransitionDir(nextIdx > prevIdx ? 'left' : 'right');
+      prevTabRef.current = activeTab;
+    }
+  }, [activeTab]);
+
+  const handleSwipeCommit = useCallback(
+    (nextTab: NavTab, dir: 'left' | 'right') => {
+      setTransitionDir(dir);
+      onSelectTab(nextTab);
+    },
+    [onSelectTab]
+  );
+
+  const swipeContainerRef = useSwipeTabs({
+    activeTab,
+    disabled: swipeDisabled,
+    onSwipeCommit: handleSwipeCommit,
+  });
 
   const heroDur = formatHeroDuration(monthlySummary.totalSeconds);
   const progressClamped = Math.min(100, monthlySummary.goalPercent);
@@ -167,8 +201,15 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
 
   const showAvatarImage = Boolean(photoURL && !avatarFailed);
 
+  const enterAnimClass =
+    transitionDir === 'left'
+      ? 'animate-tab-from-right'
+      : transitionDir === 'right'
+      ? 'animate-tab-from-left'
+      : 'animate-panel-enter';
+
   return (
-    <div className="min-h-dvh ambient-canvas flex">
+    <div className="min-h-dvh ambient-canvas flex overflow-x-clip">
       {/* Desktop Left Sidebar Rail (lg+) */}
       <aside
         aria-label="Primary navigation"
@@ -189,14 +230,27 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
                   type="button"
                   onClick={() => onSelectTab(item.id)}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`w-full h-12 px-4 rounded-full flex items-center gap-3 text-sm transition-all duration-150 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5F73B] ${
+                  className={`w-full h-12 px-4 rounded-full flex items-center justify-between gap-2 text-sm transition-all duration-150 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5F73B] ${
                     isActive
                       ? 'bg-[#E5F73B] text-[#09090B] font-semibold shadow-sm'
                       : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/[0.05] hover:text-zinc-950 dark:hover:text-white font-medium'
                   }`}
                 >
-                  <Icon className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
-                  <span>{item.label}</span>
+                  <span className="inline-flex items-center gap-3 min-w-0">
+                    <Icon className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {item.isSoon && (
+                    <span
+                      className={`text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-full shrink-0 ${
+                        isActive
+                          ? 'bg-[#09090B]/15 text-[#09090B]'
+                          : 'bg-[#E5F73B]/15 text-[#5C6600] dark:text-[#E5F73B]'
+                      }`}
+                    >
+                      SOON
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -237,18 +291,18 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
       </aside>
 
       {/* Main Content Area with Persistent Global Top Bar */}
-      <div className="flex-1 lg:pl-64 min-w-0 flex flex-col">
-        <div className="w-full max-w-[1140px] mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-28 lg:pb-12 flex-1 flex flex-col">
+      <div className="flex-1 lg:pl-64 min-w-0 flex flex-col overflow-x-clip">
+        <div className="w-full max-w-[1140px] mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-28 lg:pb-10 flex-1 flex flex-col min-w-0">
           {/* Global Top Bar (All Pages) */}
-          <header className="flex items-center justify-between gap-3 mb-6">
+          <header className="flex items-center justify-between gap-2 sm:gap-3 mb-6 min-w-0">
             {/* Left: Mobile Brand Icon + Month switcher pill */}
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
               <div className="lg:hidden shrink-0">
                 <BrandLogo variant="iconOnly" size="sm" />
               </div>
 
               <div
-                className="inline-flex items-center h-10 sm:h-11 rounded-full bg-white dark:bg-[#151519] border border-zinc-200/90 dark:border-white/[0.08] px-1 sm:px-1.5 shadow-xs"
+                className="inline-flex items-center h-10 sm:h-11 rounded-full bg-white dark:bg-[#151519] border border-zinc-200/90 dark:border-white/[0.08] px-1 sm:px-1.5 shadow-xs min-w-0"
                 role="group"
                 aria-label="Month selector"
               >
@@ -256,18 +310,18 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
                   type="button"
                   onClick={onPrevMonth}
                   aria-label="Previous month"
-                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/[0.07] hover:text-zinc-950 dark:hover:text-white transition-colors cursor-pointer"
+                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/[0.07] hover:text-zinc-950 dark:hover:text-white transition-colors cursor-pointer shrink-0"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
-                <span className="px-2 sm:px-3 font-mono text-xs sm:text-[13px] font-semibold text-zinc-950 dark:text-white whitespace-nowrap tabular-nums">
+                <span className="px-1.5 sm:px-3 font-mono text-[11px] sm:text-[13px] font-semibold text-zinc-950 dark:text-white whitespace-nowrap tabular-nums">
                   {monthLabel}
                 </span>
                 <button
                   type="button"
                   onClick={onNextMonth}
                   aria-label="Next month"
-                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/[0.07] hover:text-zinc-950 dark:hover:text-white transition-colors cursor-pointer"
+                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/[0.07] hover:text-zinc-950 dark:hover:text-white transition-colors cursor-pointer shrink-0"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
@@ -275,12 +329,12 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
             </div>
 
             {/* Right: Streak Badge, Theme Toggle, Profile Avatar */}
-            <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
               <div
                 aria-label={`Daily streak: ${dailyStreak} days`}
-                className="h-11 px-3.5 rounded-full bg-white dark:bg-[#151519] border border-zinc-200/90 dark:border-white/[0.08] inline-flex items-center gap-1.5 font-mono text-xs sm:text-sm font-bold text-zinc-950 dark:text-white tabular-nums"
+                className="h-10 sm:h-11 px-2.5 sm:px-3.5 rounded-full bg-white dark:bg-[#151519] border border-zinc-200/90 dark:border-white/[0.08] inline-flex items-center gap-1 sm:gap-1.5 font-mono text-xs sm:text-sm font-bold text-zinc-950 dark:text-white tabular-nums"
               >
-                <Flame className="w-4 h-4 text-amber-500 dark:text-[#E5F73B]" aria-hidden="true" />
+                <Flame className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-500 dark:text-[#E5F73B]" aria-hidden="true" />
                 <span>{dailyStreak}d</span>
               </div>
 
@@ -289,7 +343,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
                 onClick={onToggleTheme}
                 aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
                 title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-                className="w-11 h-11 rounded-full bg-white dark:bg-[#151519] border border-zinc-200/90 dark:border-white/[0.08] flex items-center justify-center text-zinc-700 dark:text-zinc-200 hover:border-zinc-400 dark:hover:border-[#E5F73B]/50 transition-colors cursor-pointer"
+                className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white dark:bg-[#151519] border border-zinc-200/90 dark:border-white/[0.08] flex items-center justify-center text-zinc-700 dark:text-zinc-200 hover:border-zinc-400 dark:hover:border-[#E5F73B]/50 transition-colors cursor-pointer"
               >
                 {theme === 'dark' ? (
                   <Sun className="w-[18px] h-[18px]" aria-hidden="true" />
@@ -302,7 +356,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
                 type="button"
                 onClick={onOpenProfile}
                 aria-label="Open creator profile and settings"
-                className="w-11 h-11 rounded-full p-0.5 ring-2 ring-[#E5F73B] bg-[#111114] dark:bg-[#1D1D23] text-white font-bold text-xs flex items-center justify-center hover:scale-105 transition-transform cursor-pointer overflow-hidden"
+                className="w-10 h-10 sm:w-11 sm:h-11 rounded-full p-0.5 ring-2 ring-[#E5F73B] bg-[#111114] dark:bg-[#1D1D23] text-white font-bold text-xs flex items-center justify-center hover:scale-105 transition-transform cursor-pointer overflow-hidden"
               >
                 {showAvatarImage ? (
                   <img
@@ -319,9 +373,12 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
             </div>
           </header>
 
-          <main key={activeTab} className="flex-1 animate-panel-enter">
-            {children}
-          </main>
+          {/* Side-Swipeable Main Tab Viewport */}
+          <div ref={swipeContainerRef} className="flex-1 min-w-0 touch-pan-y">
+            <main key={activeTab} className={`flex-1 min-w-0 ${enterAnimClass}`}>
+              {children}
+            </main>
+          </div>
         </div>
       </div>
 
@@ -336,10 +393,11 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
         </div>
       )}
 
-      {/* Mobile Floating Bottom Capsule Dock (< lg) */}
+      {/* Wider 5-Tab Mobile Floating Bottom Capsule Dock (< lg) */}
       <nav
         aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-40 rounded-full p-2 bg-[#141417]/90 backdrop-blur-md border border-white/10 shadow-2xl flex items-center gap-2.5"
+        style={{ bottom: 'calc(16px + env(safe-area-inset-bottom, 0px))' }}
+        className="lg:hidden fixed left-1/2 -translate-x-1/2 z-40 w-[calc(100%-24px)] max-w-[430px] px-2.5 py-2 rounded-full bg-[#141417]/92 backdrop-blur-md border border-white/[0.11] shadow-[0_12px_36px_rgba(0,0,0,0.45)] flex items-center justify-between gap-1"
       >
         {NAV_ITEMS.map((item) => {
           const Icon = item.mobileIcon;
@@ -351,13 +409,24 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
               onClick={() => onSelectTab(item.id)}
               aria-label={item.label}
               aria-current={isActive ? 'page' : undefined}
-              className={`w-12 h-12 rounded-full flex items-center justify-center transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5F73B] ${
+              className={`relative h-12 rounded-full flex items-center justify-center gap-1.5 transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5F73B] ${
                 isActive
-                  ? 'bg-[#E5F73B] text-[#09090B] scale-105 shadow-md'
-                  : 'bg-[#222228] text-zinc-400 hover:text-white'
+                  ? 'flex-[1.6] bg-[#E5F73B] text-[#09090B] font-semibold px-3.5 shadow-md'
+                  : 'flex-1 text-zinc-400 hover:text-white px-2'
               }`}
             >
-              <Icon className="w-5 h-5 stroke-[2.2]" aria-hidden="true" />
+              <Icon className="w-5 h-5 stroke-[2.2] shrink-0" aria-hidden="true" />
+              {isActive && (
+                <span className="text-xs font-bold tracking-tight whitespace-nowrap leading-none">
+                  {item.compactLabel}
+                </span>
+              )}
+              {item.isSoon && !isActive && (
+                <span
+                  aria-hidden="true"
+                  className="w-1.5 h-1.5 rounded-full bg-[#E5F73B] absolute top-2.5 right-3 shadow-[0_0_6px_#E5F73B]"
+                />
+              )}
             </button>
           );
         })}
@@ -365,3 +434,4 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
     </div>
   );
 };
+

@@ -15,6 +15,7 @@ import type {
   UserProfileSettings,
   WorkLog,
 } from '../types/workLog';
+import { APP_VERSION } from '../config/appConfig';
 import { PWAInstallAction } from './NavigationShell';
 
 interface ProfileSettingsDrawerProps {
@@ -211,7 +212,7 @@ export const ProfileSettingsDrawer: React.FC<ProfileSettingsDrawerProps> = ({
                     onChange={(e) => setDisplayName(e.target.value)}
                     maxLength={32}
                     placeholder="Creator"
-                    className="w-full h-11 px-3.5 rounded-2xl fl-nested text-sm font-semibold text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
+                    className="w-full h-11 px-3.5 rounded-[18px] fl-nested text-[16px] sm:text-sm font-semibold text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
                   />
                 </div>
 
@@ -229,7 +230,7 @@ export const ProfileSettingsDrawer: React.FC<ProfileSettingsDrawerProps> = ({
                     onChange={(e) => setRoleTitle(e.target.value)}
                     maxLength={48}
                     placeholder="AI Video Episode Producer"
-                    className="w-full h-11 px-3.5 rounded-2xl fl-nested text-sm font-medium text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
+                    className="w-full h-11 px-3.5 rounded-[18px] fl-nested text-[16px] sm:text-sm font-medium text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
                   />
                 </div>
               </div>
@@ -247,7 +248,7 @@ export const ProfileSettingsDrawer: React.FC<ProfileSettingsDrawerProps> = ({
                   value={bioDescription}
                   onChange={(e) => setBioDescription(e.target.value)}
                   placeholder="Describe your episodic AI studio workflow, tools, or client focus..."
-                  className="w-full p-3.5 rounded-2xl fl-nested text-sm text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] resize-y"
+                  className="w-full p-3.5 rounded-[18px] fl-nested text-[16px] sm:text-sm text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B] resize-y"
                 />
               </div>
             </section>
@@ -275,7 +276,7 @@ export const ProfileSettingsDrawer: React.FC<ProfileSettingsDrawerProps> = ({
                       step={0.5}
                       value={goalHours}
                       onChange={(e) => setGoalHours(e.target.value)}
-                      className="w-full h-11 pl-3.5 pr-12 rounded-2xl fl-nested font-mono text-sm font-bold tabular-nums text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
+                      className="w-full h-11 pl-3.5 pr-12 rounded-[18px] fl-nested font-mono text-[16px] sm:text-sm font-bold tabular-nums text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
                     />
                     <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-mono text-zinc-500">
                       hrs
@@ -299,7 +300,7 @@ export const ProfileSettingsDrawer: React.FC<ProfileSettingsDrawerProps> = ({
                       step={5}
                       value={dailyTargetMin}
                       onChange={(e) => setDailyTargetMin(e.target.value)}
-                      className="w-full h-11 pl-3.5 pr-12 rounded-2xl fl-nested font-mono text-sm font-bold tabular-nums text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
+                      className="w-full h-11 pl-3.5 pr-12 rounded-[18px] fl-nested font-mono text-[16px] sm:text-sm font-bold tabular-nums text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
                     />
                     <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-mono text-zinc-500">
                       min
@@ -350,7 +351,7 @@ export const ProfileSettingsDrawer: React.FC<ProfileSettingsDrawerProps> = ({
                   placeholder="Add custom brand (e.g., JioCinema)..."
                   aria-label="Add custom brand"
                   maxLength={24}
-                  className="flex-1 h-10 px-3.5 rounded-full fl-nested text-xs font-medium text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
+                  className="flex-1 min-w-0 h-10 px-3.5 rounded-full fl-nested text-[16px] sm:text-xs font-medium text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
                 />
                 <button
                   type="button"
@@ -506,6 +507,14 @@ export const ProfileSettingsDrawer: React.FC<ProfileSettingsDrawerProps> = ({
               <LogOut className="w-4 h-4" aria-hidden="true" />
               <span>{signingOut ? 'Signing Out...' : 'Sign Out'}</span>
             </button>
+
+            <div className="mt-5 pt-4 border-t border-zinc-200/70 dark:border-white/[0.06] flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
+              <span className="font-mono font-semibold">FrameLog {APP_VERSION}</span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#E5F73B]" aria-hidden="true" />
+                <span>Built by Nihal Pawar</span>
+              </span>
+            </div>
           </section>
         </div>
       </div>

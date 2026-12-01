@@ -140,6 +140,7 @@ export function normalizeSettingsDoc(
         : DEFAULT_SETTINGS.dailyTargetMinutes,
     customBrands: brands,
     theme: raw?.theme === 'light' ? 'light' : 'dark',
+    teamsWaitlist: Boolean(raw?.teamsWaitlist),
     updatedAt: typeof raw?.updatedAt === 'number' ? raw.updatedAt : Date.now(),
   };
 }
