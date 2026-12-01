@@ -2,9 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpRight,
   Calendar,
+  Check,
   ChevronDown,
   ChevronUp,
+  Copy,
   Film,
+  MessageCircle,
   Pencil,
   Plus,
   Search,
@@ -28,6 +31,13 @@ import {
   formatShortDuration,
   getWeekDays,
 } from '../utils/metrics';
+import {
+  buildWhatsAppShareUrl,
+  copyTextToClipboard,
+  formatDailyWhatsAppUpdate,
+  formatSingleLogWhatsAppUpdate,
+  tryNativeShareUpdate,
+} from '../utils/whatsappFormatter';
 import { SignaturePillButton, SparkAccent } from './BrandIcons';
 import { BrandLogo } from './BrandLogo';
 
@@ -53,6 +63,7 @@ interface DashboardViewProps {
   onNavigateLogWork: () => void;
   onEditLog: (log: WorkLog) => void;
   onRequestDeleteLog: (log: WorkLog) => void;
+  onNotify: (message: string) => void;
 }
 
 const HERO_STUDIO_IMAGE = '/src/assets/images/hero_studio_workstation_1796062527079.jpg';
@@ -61,8 +72,22 @@ export const EpisodeLogCard: React.FC<{
   log: WorkLog;
   onEdit: (log: WorkLog) => void;
   onDelete: (log: WorkLog) => void;
-}> = React.memo(({ log, onEdit, onDelete }) => {
+  onCopied?: (message: string) => void;
+}> = React.memo(({ log, onEdit, onDelete, onCopied }) => {
   const [expanded, setExpanded] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const handleCopyEntry = async () => {
+    const text = formatSingleLogWhatsAppUpdate(log);
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
+      setCopied(true);
+      onCopied?.('Entry copied for WhatsApp ✓');
+      window.setTimeout(() => setCopied(false), 1600);
+    } else {
+      onCopied?.('Could not copy entry right now.');
+    }
+  };
 
   const noteItems = useMemo(() => {
     const list: Array<{ label: string; text: string; toneClass: string }> = [];
@@ -192,6 +217,23 @@ export const EpisodeLogCard: React.FC<{
 
       {/* Footer Actions */}
       <div className="mt-4 pt-3 border-t border-zinc-200/70 dark:border-white/[0.05] flex items-center justify-end gap-1.5">
+        <button
+          type="button"
+          onClick={() => void handleCopyEntry()}
+          aria-label={`Copy ${log.show} on ${log.date} for WhatsApp`}
+          title="Copy entry for WhatsApp"
+          className={`h-9 w-9 rounded-full fl-nested inline-flex items-center justify-center transition-colors cursor-pointer ${
+            copied
+              ? 'border-[#E5F73B] text-[#5C6600] dark:text-[#E5F73B]'
+              : 'text-zinc-500 hover:border-zinc-400 dark:hover:border-[#E5F73B]/60 hover:text-zinc-950 dark:hover:text-[#E5F73B]'
+          }`}
+        >
+          {copied ? (
+            <Check className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden="true" />
+          ) : (
+            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+          )}
+        </button>
         <button
           type="button"
           onClick={() => onEdit(log)}
@@ -331,10 +373,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigateLogWork,
   onEditLog,
   onRequestDeleteLog,
+  onNotify,
 }) => {
   const [searchOpen, setSearchOpen] = useState(false);
   const [localSearch, setLocalSearch] = useState(searchQuery);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
+  const [copiedDaily, setCopiedDaily] = useState(false);
 
   // Sync external clears (e.g., reset logs) into local input
   useEffect(() => {
@@ -379,6 +423,60 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   );
 
   const filterBrands = useMemo(() => ['All', ...brands], [brands]);
+
+  const dailyUpdateText = useMemo(() => {
+    if (showWholeMonth || visibleLogs.length === 0) return '';
+    return formatDailyWhatsAppUpdate(selectedDateIso, visibleLogs);
+  }, [showWholeMonth, visibleLogs, selectedDateIso]);
+
+  const whatsappShareHref = useMemo(
+    () => (dailyUpdateText ? buildWhatsAppShareUrl(dailyUpdateText) : ''),
+    [dailyUpdateText]
+  );
+
+  const handleCopyDailyUpdate = async () => {
+    if (!dailyUpdateText) return;
+    const ok = await copyTextToClipboard(dailyUpdateText);
+    if (ok) {
+      setCopiedDaily(true);
+      onNotify('Daily update copied for WhatsApp ✓');
+      window.setTimeout(() => setCopiedDaily(false), 1800);
+    } else {
+      onNotify('Could not copy daily update right now.');
+    }
+  };
+
+  const handleShareDailyUpdate = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!dailyUpdateText) {
+      e.preventDefault();
+      return;
+    }
+
+    const canUseNativeShare =
+      typeof navigator !== 'undefined' &&
+      typeof navigator.share === 'function' &&
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: coarse)').matches;
+
+    if (!canUseNativeShare) {
+      // Let native <a href="https://wa.me/?text=..." target="_blank"> navigate cleanly
+      return;
+    }
+
+    e.preventDefault();
+    void tryNativeShareUpdate(dailyUpdateText).then((handled) => {
+      if (!handled && whatsappShareHref) {
+        const link = document.createElement('a');
+        link.href = whatsappShareHref;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      }
+    });
+  };
 
   return (
     <div className="space-y-6">
@@ -671,18 +769,54 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => onToggleWholeMonth(!showWholeMonth)}
-            aria-pressed={showWholeMonth}
-            className={`h-10 px-4 rounded-full text-xs font-semibold border transition-all cursor-pointer whitespace-nowrap ${
-              showWholeMonth
-                ? 'bg-[#111114] text-[#E5F73B] border-zinc-900 dark:bg-[#E5F73B] dark:text-[#09090B] dark:border-[#E5F73B]'
-                : 'fl-nested text-zinc-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-white/20'
-            }`}
-          >
-            {showWholeMonth ? 'Showing Whole Month' : 'Show Whole Month'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {!showWholeMonth && visibleLogs.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyDailyUpdate()}
+                  aria-label="Copy daily update for WhatsApp"
+                  className={`h-10 px-3.5 rounded-full text-xs font-semibold border inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                    copiedDaily
+                      ? 'bg-[#E5F73B] text-[#09090B] border-[#E5F73B]'
+                      : 'fl-nested text-zinc-800 dark:text-zinc-200 hover:border-zinc-400 dark:hover:border-[#E5F73B]/60'
+                  }`}
+                >
+                  {copiedDaily ? (
+                    <Check className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden="true" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  <span>{copiedDaily ? 'Copied' : 'Copy Update'}</span>
+                </button>
+
+                <a
+                  href={whatsappShareHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={handleShareDailyUpdate}
+                  aria-label="Share daily update on WhatsApp"
+                  title="Send via WhatsApp"
+                  className="w-10 h-10 rounded-full fl-nested hover:border-emerald-500/60 hover:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 inline-flex items-center justify-center transition-colors shrink-0"
+                >
+                  <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                </a>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={() => onToggleWholeMonth(!showWholeMonth)}
+              aria-pressed={showWholeMonth}
+              className={`h-10 px-4 rounded-full text-xs font-semibold border transition-all cursor-pointer whitespace-nowrap ${
+                showWholeMonth
+                  ? 'bg-[#111114] text-[#E5F73B] border-zinc-900 dark:bg-[#E5F73B] dark:text-[#09090B] dark:border-[#E5F73B]'
+                  : 'fl-nested text-zinc-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-white/20'
+              }`}
+            >
+              {showWholeMonth ? 'Showing Whole Month' : 'Show Whole Month'}
+            </button>
+          </div>
         </div>
 
         {/* Episode Feed or Empty State */}
@@ -694,6 +828,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 log={log}
                 onEdit={onEditLog}
                 onDelete={onRequestDeleteLog}
+                onCopied={onNotify}
               />
             ))}
           </div>

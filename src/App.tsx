@@ -11,6 +11,12 @@ import {
 import { useAuth } from './contexts/AuthContext';
 import { firestoreService } from './services/firestoreService';
 import {
+  registerPeriodicReminderSync,
+  syncReminderState,
+  triggerServiceWorkerReminderCheck,
+  unregisterPeriodicReminderSync,
+} from './services/reminderService';
+import {
   calculateDailyStreak,
   calculateDaySummary,
   calculateMonthlySummary,
@@ -18,6 +24,10 @@ import {
   parseLocalIsoDate,
   toLocalIsoDate,
 } from './utils/metrics';
+import {
+  formatReminderTime12h,
+  resolveInitialTabFromSearch,
+} from './utils/reminderLogic';
 import { useDynamicBrandFavicon } from './components/BrandLogo';
 import { AppSplashLoader } from './components/AppSplashLoader';
 import { IntroSlides } from './components/IntroSlides';
@@ -139,7 +149,11 @@ export default function App() {
   }));
   const [dataLoading, setDataLoading] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
+  const [activeTab, setActiveTab] = useState<NavTab>(() =>
+    typeof window !== 'undefined'
+      ? resolveInitialTabFromSearch(window.location.search)
+      : 'dashboard'
+  );
   const [selectedYear, setSelectedYear] = useState(initialDate.getFullYear());
   const [selectedMonth, setSelectedMonth] = useState(initialDate.getMonth());
   const [selectedDateIso, setSelectedDateIso] = useState(todayIso);
@@ -150,6 +164,7 @@ export default function App() {
   const [editingLog, setEditingLog] = useState<WorkLog | null>(null);
   const [pendingDeleteLog, setPendingDeleteLog] = useState<WorkLog | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [profileFocusSection, setProfileFocusSection] = useState<'reminder' | null>(null);
   const [exportModal, setExportModal] = useState<{
     open: boolean;
     format: ExportFormat;
@@ -179,6 +194,24 @@ export default function App() {
         window.clearTimeout(toastTimerRef.current);
       }
     };
+  }, []);
+
+  // Listen for Service Worker notificationclick navigation messages (e.g., open Log Work directly)
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const handleSwMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; tab?: NavTab } | null;
+      if (data?.type === 'NAVIGATE_TAB' && data.tab) {
+        setViewingLanding(false);
+        setViewingIntroOverlay(false);
+        setProfileOpen(false);
+        if (data.tab !== 'log') setEditingLog(null);
+        setActiveTab(data.tab);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', handleSwMessage);
   }, []);
 
   // Subscribe to real-time Firestore collections whenever an authenticated user is present
@@ -267,10 +300,58 @@ export default function App() {
     [logs, todayIso]
   );
 
+  const hasLoggedToday = todaySummary.logCount > 0;
+  const latestLoggedDate = useMemo(() => {
+    if (hasLoggedToday) return todayIso;
+    if (logs.length === 0) return null;
+    let latest = logs[0].date;
+    for (const log of logs) {
+      if (log.date > latest) latest = log.date;
+    }
+    return latest;
+  }, [hasLoggedToday, todayIso, logs]);
+
   const monthLabel = useMemo(
     () => formatMonthLabel(selectedYear, selectedMonth),
     [selectedYear, selectedMonth]
   );
+
+  // Sync reminder state into IndexedDB whenever settings or workLogs update
+  useEffect(() => {
+    if (!user) return;
+    void syncReminderState({
+      enabled: Boolean(settings.reminderEnabled),
+      time: settings.reminderTime,
+      lastLoggedDate: latestLoggedDate,
+      currentStreak: dailyStreak,
+    });
+
+    if (settings.reminderEnabled) {
+      void registerPeriodicReminderSync();
+    } else {
+      void unregisterPeriodicReminderSync();
+    }
+  }, [user, settings.reminderEnabled, settings.reminderTime, latestLoggedDate, dailyStreak]);
+
+  // Foreground + visibility check so the reminder fires right on time while app is open or resumed
+  useEffect(() => {
+    if (!user || !settings.reminderEnabled) return;
+
+    const runCheck = () => {
+      if (document.visibilityState === 'visible') {
+        void triggerServiceWorkerReminderCheck();
+      }
+    };
+
+    runCheck();
+    const intervalId = window.setInterval(runCheck, 60_000);
+    document.addEventListener('visibilitychange', runCheck);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', runCheck);
+    };
+  }, [user, settings.reminderEnabled, settings.reminderTime, latestLoggedDate]);
 
   const handleLaunchFromLanding = () => {
     if (user) {
@@ -362,6 +443,42 @@ export default function App() {
     } catch {
       setSettings((prev) => ({ ...prev, teamsWaitlist: false }));
       showToast('Could not save your early access request right now.');
+    }
+  };
+
+  const handleUpdateReminder = async (patch: {
+    reminderEnabled: boolean;
+    reminderTime: string;
+  }) => {
+    setSettings((prev) => ({
+      ...prev,
+      reminderEnabled: patch.reminderEnabled,
+      reminderTime: patch.reminderTime,
+    }));
+
+    await syncReminderState({
+      enabled: patch.reminderEnabled,
+      time: patch.reminderTime,
+      lastLoggedDate: latestLoggedDate,
+      currentStreak: dailyStreak,
+    });
+
+    if (patch.reminderEnabled) {
+      await registerPeriodicReminderSync();
+    } else {
+      await unregisterPeriodicReminderSync();
+    }
+
+    if (!user) return;
+    try {
+      await firestoreService.updateUserSettings(user.uid, patch);
+      showToast(
+        patch.reminderEnabled
+          ? `Daily reminder set for ${formatReminderTime12h(patch.reminderTime)}.`
+          : 'Daily streak reminder paused.'
+      );
+    } catch {
+      showToast('Could not save reminder setting right now.');
     }
   };
 
@@ -560,7 +677,10 @@ export default function App() {
             onPrevMonth={handlePrevMonth}
             onNextMonth={handleNextMonth}
             onToggleTheme={() => void handleToggleTheme()}
-            onOpenProfile={() => setProfileOpen(true)}
+            onOpenProfile={() => {
+              setProfileFocusSection(null);
+              setProfileOpen(true);
+            }}
           >
             {dataLoading ? (
               <WorkspaceLoadingSkeleton />
@@ -581,7 +701,10 @@ export default function App() {
                     monthlySummary={monthlySummary}
                     todaySummary={todaySummary}
                     dailyStreak={dailyStreak}
-                    onOpenSettings={() => setProfileOpen(true)}
+                    onOpenSettings={() => {
+                      setProfileFocusSection(null);
+                      setProfileOpen(true);
+                    }}
                     onSelectBrand={setSelectedBrand}
                     onSearchChange={setSearchQuery}
                     onSelectDate={(iso) => {
@@ -597,6 +720,7 @@ export default function App() {
                     }}
                     onEditLog={handleStartEditLog}
                     onRequestDeleteLog={setPendingDeleteLog}
+                    onNotify={showToast}
                   />
                 )}
 
@@ -627,6 +751,7 @@ export default function App() {
                     onEditLog={handleStartEditLog}
                     onRequestDeleteLog={setPendingDeleteLog}
                     onOpenExportModal={handleOpenExportModal}
+                    onNotify={showToast}
                   />
                 )}
 
@@ -642,6 +767,10 @@ export default function App() {
                     onNavigateLogWork={() => {
                       setEditingLog(null);
                       setActiveTab('log');
+                    }}
+                    onOpenReminderSettings={() => {
+                      setProfileFocusSection('reminder');
+                      setProfileOpen(true);
                     }}
                   />
                 )}
@@ -662,8 +791,16 @@ export default function App() {
             userEmail={user.email ?? undefined}
             userPhotoURL={user.photoURL ?? undefined}
             logs={logs}
-            onClose={() => setProfileOpen(false)}
+            hasLoggedToday={hasLoggedToday}
+            dailyStreak={dailyStreak}
+            focusSection={profileFocusSection}
+            onClose={() => {
+              setProfileOpen(false);
+              setProfileFocusSection(null);
+            }}
             onSaveSettings={handleSaveSettings}
+            onUpdateReminder={handleUpdateReminder}
+            onNotify={showToast}
             onToggleTheme={handleToggleTheme}
             onOpenLandingPage={handleOpenLandingPage}
             onReplayIntro={handleReplayIntro}

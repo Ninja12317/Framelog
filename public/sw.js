@@ -84,3 +84,185 @@ self.addEventListener('fetch', (event) => {
       })
   );
 });
+
+// ================================================================
+// DAILY STREAK REMINDER + PUSH + NOTIFICATION CLICK HANDLERS
+// ================================================================
+const REMINDER_DB_NAME = 'framelog-reminders-db';
+const REMINDER_DB_VERSION = 1;
+const REMINDER_STORE = 'state';
+const REMINDER_KEY = 'dailyReminder';
+const REMINDER_TAG = 'framelog-daily-reminder';
+
+function padTwoDigits(n) {
+  return String(Math.max(0, Math.floor(n))).padStart(2, '0');
+}
+
+function getLocalTodayIso(date) {
+  const d = date || new Date();
+  return `${d.getFullYear()}-${padTwoDigits(d.getMonth() + 1)}-${padTwoDigits(d.getDate())}`;
+}
+
+function parseReminderMinutes(timeStr) {
+  if (typeof timeStr !== 'string' || !/^\d{2}:\d{2}$/.test(timeStr)) {
+    return 18 * 60;
+  }
+  const parts = timeStr.split(':');
+  const hh = Number(parts[0]);
+  const mm = Number(parts[1]);
+  if (!Number.isFinite(hh) || !Number.isFinite(mm)) return 18 * 60;
+  return hh * 60 + mm;
+}
+
+function openReminderIdb() {
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(REMINDER_DB_NAME, REMINDER_DB_VERSION);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(REMINDER_STORE)) {
+          db.createObjectStore(REMINDER_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function readReminderRecord() {
+  const db = await openReminderIdb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(REMINDER_STORE, 'readonly');
+      const req = tx.objectStore(REMINDER_STORE).get(REMINDER_KEY);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+      tx.oncomplete = () => db.close();
+    } catch {
+      db.close();
+      resolve(null);
+    }
+  });
+}
+
+async function writeReminderRecord(record) {
+  const db = await openReminderIdb();
+  if (!db) return;
+  await new Promise((resolve) => {
+    try {
+      const tx = db.transaction(REMINDER_STORE, 'readwrite');
+      tx.objectStore(REMINDER_STORE).put(record, REMINDER_KEY);
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
+}
+
+async function checkAndFireDailyReminder() {
+  const record = await readReminderRecord();
+  if (!record || record.enabled !== true) return;
+
+  const now = new Date();
+  const today = getLocalTodayIso(now);
+
+  if (record.lastLoggedDate === today) return;
+  if (record.lastNotifiedDate === today) return;
+
+  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+  const targetMinutes = parseReminderMinutes(record.time);
+  if (currentMinutes < targetMinutes) return;
+
+  await self.registration.showNotification('FrameLog — Keep Your Streak Alive', {
+    body: "You haven't logged today's AI video work yet. Tap to record your episodes.",
+    icon: '/icons/icon-192.png',
+    badge: '/icons/icon-192.png',
+    tag: REMINDER_TAG,
+    vibrate: [150, 80, 150],
+    data: { url: '/?tab=log' },
+  });
+
+  await writeReminderRecord({
+    ...record,
+    lastNotifiedDate: today,
+  });
+}
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'CHECK_DAILY_REMINDER') {
+    event.waitUntil(checkAndFireDailyReminder());
+  }
+});
+
+self.addEventListener('periodicsync', (event) => {
+  if (event.tag === REMINDER_TAG) {
+    event.waitUntil(checkAndFireDailyReminder());
+  }
+});
+
+self.addEventListener('push', (event) => {
+  let payload = {};
+  if (event.data) {
+    try {
+      payload = event.data.json();
+    } catch {
+      try {
+        payload = { body: event.data.text() };
+      } catch {
+        payload = {};
+      }
+    }
+  }
+
+  const title = payload.title || 'FrameLog — Keep Your Streak Alive';
+  const body =
+    payload.body ||
+    "You haven't logged today's AI video work yet. Tap to record your episodes.";
+  const targetUrl = (payload.data && payload.data.url) || payload.url || '/?tab=log';
+
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body,
+      icon: payload.icon || '/icons/icon-192.png',
+      badge: payload.badge || '/icons/icon-192.png',
+      tag: payload.tag || REMINDER_TAG,
+      vibrate: [150, 80, 150],
+      data: { url: targetUrl },
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl =
+    (event.notification.data && event.notification.data.url) || '/?tab=log';
+
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then((clientList) => {
+        for (const client of clientList) {
+          if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+            client.postMessage({ type: 'NAVIGATE_TAB', tab: 'log' });
+            return client.focus();
+          }
+        }
+        if (self.clients.openWindow) {
+          return self.clients.openWindow(targetUrl);
+        }
+        return undefined;
+      })
+  );
+});

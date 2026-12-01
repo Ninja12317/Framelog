@@ -1,11 +1,18 @@
 {
   "rewrites": [
     {
-      "source": "/((?!downloads/|icons/|assets/|manifest\\.webmanifest|sw\\.js|favicon).*)",
+      "source": "/((?!\\.well-known/|downloads/|icons/|assets/|manifest\\.webmanifest|sw\\.js|favicon).*)",
       "destination": "/index.html"
     }
   ],
   "headers": [
+    {
+      "source": "/.well-known/assetlinks.json",
+      "headers": [
+        { "key": "Content-Type", "value": "application/json" },
+        { "key": "Cache-Control", "value": "public, max-age=3600" }
+      ]
+    },
     {
       "source": "/downloads/(.*)\\.apk",
       "headers": [

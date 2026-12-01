@@ -1,6 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Bell,
+  BellRing,
+  CheckCircle2,
+  Clock,
   FileSpreadsheet,
   Globe,
   LogOut,
@@ -16,6 +20,17 @@ import type {
   WorkLog,
 } from '../types/workLog';
 import { APP_VERSION } from '../config/appConfig';
+import {
+  getNotificationPermissionState,
+  requestNotificationPermission,
+  sendTestStreakNotification,
+  type NotificationPermissionState,
+} from '../services/reminderService';
+import {
+  DEFAULT_REMINDER_TIME,
+  formatReminderTime12h,
+  normalizeReminderTime,
+} from '../utils/reminderLogic';
 import { PWAInstallAction } from './NavigationShell';
 
 interface ProfileSettingsDrawerProps {
@@ -24,8 +39,13 @@ interface ProfileSettingsDrawerProps {
   userEmail?: string;
   userPhotoURL?: string;
   logs: WorkLog[];
+  hasLoggedToday: boolean;
+  dailyStreak: number;
+  focusSection?: 'reminder' | null;
   onClose: () => void;
   onSaveSettings: (patch: Partial<UserProfileSettings>) => Promise<void>;
+  onUpdateReminder: (patch: { reminderEnabled: boolean; reminderTime: string }) => Promise<void>;
+  onNotify: (message: string) => void;
   onToggleTheme: () => Promise<void>;
   onOpenLandingPage: () => void;
   onReplayIntro: () => void;
@@ -40,8 +60,13 @@ export const ProfileSettingsDrawer: React.FC<ProfileSettingsDrawerProps> = ({
   userEmail,
   userPhotoURL,
   logs,
+  hasLoggedToday,
+  dailyStreak,
+  focusSection,
   onClose,
   onSaveSettings,
+  onUpdateReminder,
+  onNotify,
   onToggleTheme,
   onOpenLandingPage,
   onReplayIntro,
@@ -58,9 +83,20 @@ export const ProfileSettingsDrawer: React.FC<ProfileSettingsDrawerProps> = ({
   const [dailyTargetMin, setDailyTargetMin] = useState(String(settings.dailyTargetMinutes));
   const [brands, setBrands] = useState<string[]>(settings.customBrands);
   const [newBrand, setNewBrand] = useState('');
+  const [reminderEnabled, setReminderEnabled] = useState(Boolean(settings.reminderEnabled));
+  const [reminderTime, setReminderTime] = useState(
+    normalizeReminderTime(settings.reminderTime || DEFAULT_REMINDER_TIME)
+  );
+  const [notifPermission, setNotifPermission] = useState<NotificationPermissionState>(() =>
+    getNotificationPermissionState()
+  );
+  const [reminderBusy, setReminderBusy] = useState(false);
+  const [testingNotif, setTestingNotif] = useState(false);
   const [confirmResetLogs, setConfirmResetLogs] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
+
+  const reminderSectionRef = useRef<HTMLElement | null>(null);
 
   const effectivePhoto = userPhotoURL || settings.photoURL || '';
   const effectiveEmail = userEmail || settings.email || '';
@@ -81,13 +117,73 @@ export const ProfileSettingsDrawer: React.FC<ProfileSettingsDrawerProps> = ({
       setDailyTargetMin(String(settings.dailyTargetMinutes));
       setBrands(settings.customBrands);
       setNewBrand('');
+      setReminderEnabled(Boolean(settings.reminderEnabled));
+      setReminderTime(normalizeReminderTime(settings.reminderTime || DEFAULT_REMINDER_TIME));
+      setNotifPermission(getNotificationPermissionState());
       setConfirmResetLogs(false);
       setSigningOut(false);
       setAvatarFailed(false);
     }
   }, [isOpen, settings]);
 
+  useEffect(() => {
+    if (isOpen && focusSection === 'reminder') {
+      const timer = window.setTimeout(() => {
+        reminderSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 120);
+      return () => window.clearTimeout(timer);
+    }
+  }, [isOpen, focusSection]);
+
   if (!isOpen) return null;
+
+  const handleToggleReminder = async () => {
+    if (reminderBusy) return;
+    setReminderBusy(true);
+    try {
+      if (!reminderEnabled) {
+        const perm = await requestNotificationPermission();
+        setNotifPermission(perm);
+        if (perm !== 'granted') {
+          setReminderEnabled(false);
+          return;
+        }
+        setReminderEnabled(true);
+        await onUpdateReminder({ reminderEnabled: true, reminderTime });
+      } else {
+        setReminderEnabled(false);
+        await onUpdateReminder({ reminderEnabled: false, reminderTime });
+      }
+    } finally {
+      setReminderBusy(false);
+    }
+  };
+
+  const handleReminderTimeChange = async (nextTime: string) => {
+    const safe = normalizeReminderTime(nextTime);
+    setReminderTime(safe);
+    await onUpdateReminder({ reminderEnabled, reminderTime: safe });
+  };
+
+  const handleSendTestNotification = async () => {
+    if (testingNotif) return;
+    setTestingNotif(true);
+    try {
+      const res = await sendTestStreakNotification(dailyStreak);
+      setNotifPermission(getNotificationPermissionState());
+      if (res.ok) {
+        onNotify('Test notification sent ✓');
+      } else if (res.reason === 'denied') {
+        onNotify('Notifications are blocked. Allow them in browser or Android app settings.');
+      } else if (res.reason === 'unsupported') {
+        onNotify('Notifications are not supported in this browser.');
+      } else {
+        onNotify('Could not send test notification right now.');
+      }
+    } finally {
+      setTestingNotif(false);
+    }
+  };
 
   const handleAddBrandLocal = () => {
     const trimmed = newBrand.trim();
@@ -371,6 +467,126 @@ export const ProfileSettingsDrawer: React.FC<ProfileSettingsDrawerProps> = ({
               Save Profile &amp; Targets
             </button>
           </form>
+
+          {/* 3.5 Daily Streak Reminder */}
+          <section
+            id="daily-streak-reminder-section"
+            ref={reminderSectionRef}
+            className="pt-4 border-t border-zinc-200/80 dark:border-white/[0.08]"
+          >
+            <div className="rounded-[24px] p-4 sm:p-5 bg-zinc-50 dark:bg-gradient-to-b dark:from-[#1B1B20] dark:to-[#131316] border border-zinc-200/90 dark:border-white/[0.08] space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-2xl bg-[#111114] dark:bg-[#E5F73B]/12 text-[#E5F73B] border border-zinc-800 dark:border-[#E5F73B]/25 flex items-center justify-center shrink-0">
+                    {reminderEnabled ? (
+                      <BellRing className="w-4 h-4" aria-hidden="true" />
+                    ) : (
+                      <Bell className="w-4 h-4" aria-hidden="true" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-zinc-950 dark:text-white">
+                      Daily Streak Reminder
+                    </h3>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
+                      Gentle evening nudge only if you haven&apos;t logged today&apos;s episodes yet.
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={reminderEnabled}
+                  aria-label="Enable daily streak reminder"
+                  disabled={reminderBusy || notifPermission === 'unsupported'}
+                  onClick={() => void handleToggleReminder()}
+                  className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors cursor-pointer disabled:opacity-50 ${
+                    reminderEnabled
+                      ? 'bg-[#E5F73B] border-[#E5F73B]'
+                      : 'bg-zinc-300 dark:bg-[#23232A] border-zinc-300 dark:border-white/15'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-5 w-5 transform rounded-full shadow-sm transition-transform ${
+                      reminderEnabled
+                        ? 'translate-x-6 bg-[#09090B]'
+                        : 'translate-x-1 bg-white dark:bg-zinc-400'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {/* Live Status Pill */}
+              <div className="flex flex-wrap items-center gap-2">
+                {reminderEnabled && hasLoggedToday ? (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/12 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Today logged ✓ — Reminder paused until tomorrow</span>
+                  </span>
+                ) : reminderEnabled ? (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#111114] dark:bg-[#E5F73B]/15 text-[#E5F73B] border border-zinc-800 dark:border-[#E5F73B]/30 text-[11px] font-semibold">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#E5F73B] animate-pulse shrink-0" aria-hidden="true" />
+                    <span>
+                      Active • Nudges daily at {formatReminderTime12h(reminderTime)} if unlogged
+                    </span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full fl-nested text-zinc-600 dark:text-zinc-400 text-[11px] font-semibold">
+                    <span>Off • Enable for a {formatReminderTime12h(reminderTime)} streak nudge</span>
+                  </span>
+                )}
+              </div>
+
+              {/* Permission Denied / Unsupported Inline Hint */}
+              {notifPermission === 'denied' && (
+                <div className="rounded-2xl p-3 bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-300 leading-relaxed">
+                  Notifications are blocked for FrameLog. Open your browser site settings or Android App Info → Notifications to allow alerts, then toggle this back on.
+                </div>
+              )}
+
+              {notifPermission === 'unsupported' && (
+                <div className="rounded-2xl p-3 fl-nested text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                  This browser does not support web notifications. Install FrameLog on Android or Chrome desktop to receive daily streak nudges.
+                </div>
+              )}
+
+              {/* Reminder Time Picker + Test Button */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+                <div className="min-w-0">
+                  <label
+                    htmlFor="settings-reminder-time"
+                    className="block text-[11px] uppercase tracking-wider font-semibold text-zinc-500 dark:text-zinc-400 mb-1"
+                  >
+                    Reminder Time
+                  </label>
+                  <div className="relative">
+                    <Clock
+                      className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="settings-reminder-time"
+                      type="time"
+                      value={reminderTime}
+                      onChange={(e) => void handleReminderTimeChange(e.target.value)}
+                      className="w-full h-11 pl-10 pr-3.5 rounded-[18px] fl-nested font-mono text-[16px] sm:text-sm font-bold text-zinc-950 dark:text-white focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={testingNotif || notifPermission === 'unsupported'}
+                  onClick={() => void handleSendTestNotification()}
+                  className="h-11 px-4 rounded-[18px] fl-nested hover:border-zinc-400 dark:hover:border-[#E5F73B]/60 text-xs font-semibold text-zinc-900 dark:text-white inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  <BellRing className="w-3.5 h-3.5 text-[#7A8700] dark:text-[#E5F73B]" aria-hidden="true" />
+                  <span>{testingNotif ? 'Sending...' : 'Send Test Notification'}</span>
+                </button>
+              </div>
+            </div>
+          </section>
 
           {/* 4. Appearance */}
           <section className="space-y-2.5 pt-4 border-t border-zinc-200/80 dark:border-white/[0.08]">

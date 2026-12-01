@@ -13,6 +13,7 @@ import {
 } from 'recharts';
 import {
   Award,
+  Bell,
   CalendarDays,
   Check,
   Edit3,
@@ -57,6 +58,7 @@ interface InsightsPageProps {
   theme: ThemeMode;
   onUpdateTargets: (patch: { monthlyGoalMinutes: number; dailyTargetMinutes: number }) => Promise<void>;
   onNavigateLogWork: () => void;
+  onOpenReminderSettings: () => void;
 }
 
 const PERIOD_OPTIONS: Array<{ id: InsightsPeriod; label: string }> = [
@@ -317,6 +319,7 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
   theme,
   onUpdateTargets,
   onNavigateLogWork,
+  onOpenReminderSettings,
 }) => {
   const [period, setPeriod] = useState<InsightsPeriod>('this_month');
   const [editingTargets, setEditingTargets] = useState(false);
@@ -472,10 +475,29 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 self-start">
+          <div className="flex items-center gap-2 self-start">
             <span className="h-10 px-4 rounded-full bg-[#111114] dark:bg-[#E5F73B] text-white dark:text-[#09090B] font-mono text-sm font-extrabold inline-flex items-center tabular-nums">
               {pace.goalPercent}%
             </span>
+            <button
+              type="button"
+              onClick={onOpenReminderSettings}
+              aria-label="Daily streak reminder settings"
+              title={
+                settings.reminderEnabled
+                  ? 'Daily streak reminder active'
+                  : 'Set up daily streak reminder'
+              }
+              className="relative w-10 h-10 rounded-full fl-nested hover:border-zinc-400 dark:hover:border-[#E5F73B]/60 text-zinc-800 dark:text-zinc-200 inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            >
+              <Bell className="w-4 h-4" aria-hidden="true" />
+              {settings.reminderEnabled && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[#E5F73B] ring-2 ring-white dark:ring-[#1D1D23]"
+                />
+              )}
+            </button>
             {!editingTargets && (
               <button
                 type="button"

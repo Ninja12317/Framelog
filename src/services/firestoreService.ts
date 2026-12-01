@@ -141,6 +141,11 @@ export function normalizeSettingsDoc(
     customBrands: brands,
     theme: raw?.theme === 'light' ? 'light' : 'dark',
     teamsWaitlist: Boolean(raw?.teamsWaitlist),
+    reminderEnabled: Boolean(raw?.reminderEnabled),
+    reminderTime:
+      typeof raw?.reminderTime === 'string' && /^\d{2}:\d{2}$/.test(raw.reminderTime)
+        ? raw.reminderTime
+        : DEFAULT_SETTINGS.reminderTime,
     updatedAt: typeof raw?.updatedAt === 'number' ? raw.updatedAt : Date.now(),
   };
 }

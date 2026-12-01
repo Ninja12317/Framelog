@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   CalendarDays,
+  Check,
+  Copy,
   Download,
   FileSpreadsheet,
   FileText,
@@ -28,6 +30,11 @@ import {
   groupLogsByDate,
   resolvePresetDateRange,
 } from '../utils/metrics';
+import {
+  copyTextToClipboard,
+  formatDailyWhatsAppUpdate,
+  formatSingleLogWhatsAppUpdate,
+} from '../utils/whatsappFormatter';
 import { EpisodeLogCard } from './DashboardView';
 import { SignaturePillButton, SparkAccent } from './BrandIcons';
 import { BrandLogo } from './BrandLogo';
@@ -40,6 +47,7 @@ interface HistoryViewProps {
   onEditLog: (log: WorkLog) => void;
   onRequestDeleteLog: (log: WorkLog) => void;
   onOpenExportModal: (format: ExportFormat, brand?: string) => void;
+  onNotify: (message: string) => void;
 }
 
 const TIME_PRESETS: Array<{ id: HistoryTimePreset; label: string }> = [
@@ -58,6 +66,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   onEditLog,
   onRequestDeleteLog,
   onOpenExportModal,
+  onNotify,
 }) => {
   const [preset, setPreset] = useState<HistoryTimePreset>('all');
   const [customStart, setCustomStart] = useState('');
@@ -67,6 +76,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [viewMode, setViewMode] = useState<'grouped' | 'table'>('grouped');
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -109,6 +119,34 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
 
   const handleOpenExport = (format: ExportFormat) => {
     onOpenExportModal(format, selectedBrand);
+  };
+
+  const handleCopyDay = async (dateIso: string, dayLogs: WorkLog[]) => {
+    const text = formatDailyWhatsAppUpdate(dateIso, dayLogs);
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
+      setCopiedKey(`day:${dateIso}`);
+      onNotify('Daily update copied for WhatsApp ✓');
+      window.setTimeout(() => {
+        setCopiedKey((curr) => (curr === `day:${dateIso}` ? null : curr));
+      }, 1600);
+    } else {
+      onNotify('Could not copy daily update right now.');
+    }
+  };
+
+  const handleCopyRow = async (log: WorkLog) => {
+    const text = formatSingleLogWhatsAppUpdate(log);
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
+      setCopiedKey(`row:${log.id}`);
+      onNotify('Entry copied for WhatsApp ✓');
+      window.setTimeout(() => {
+        setCopiedKey((curr) => (curr === `row:${log.id}` ? null : curr));
+      }, 1600);
+    } else {
+      onNotify('Could not copy entry right now.');
+    }
   };
 
   return (
@@ -435,20 +473,39 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
         <div data-testid="history-grouped-list" className="space-y-6">
           {groupedByDate.map((group) => (
             <div key={group.date} className="space-y-3">
-              {/* Day Header with Combined Daily Total Duration */}
+              {/* Day Header with Combined Daily Total Duration + 1-Tap Copy Day */}
               <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                 <h2 className="text-sm sm:text-base font-bold text-zinc-950 dark:text-white">
                   {formatReadableDate(group.date)}
                 </h2>
-                <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#111114] dark:bg-[#E5F73B]/15 text-[#E5F73B] border border-zinc-800 dark:border-[#E5F73B]/30 font-mono text-xs font-bold tabular-nums">
-                  <span>Daily Total: {formatShortDuration(group.totalSeconds)}</span>
-                  <span className="text-zinc-400 dark:text-[#E5F73B]/60" aria-hidden="true">
-                    ·
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#111114] dark:bg-[#E5F73B]/15 text-[#E5F73B] border border-zinc-800 dark:border-[#E5F73B]/30 font-mono text-xs font-bold tabular-nums">
+                    <span>Daily Total: {formatShortDuration(group.totalSeconds)}</span>
+                    <span className="text-zinc-400 dark:text-[#E5F73B]/60" aria-hidden="true">
+                      ·
+                    </span>
+                    <span>
+                      {group.episodeCount} {group.episodeCount === 1 ? 'Ep' : 'Eps'}
+                    </span>
                   </span>
-                  <span>
-                    {group.episodeCount} {group.episodeCount === 1 ? 'Ep' : 'Eps'}
-                  </span>
-                </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyDay(group.date, group.logs)}
+                    aria-label={`Copy ${formatReadableDate(group.date)} update for WhatsApp`}
+                    className={`h-8 px-3 rounded-full text-xs font-semibold border inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                      copiedKey === `day:${group.date}`
+                        ? 'bg-[#E5F73B] text-[#09090B] border-[#E5F73B]'
+                        : 'fl-nested text-zinc-700 dark:text-zinc-200 hover:border-zinc-400 dark:hover:border-[#E5F73B]/60'
+                    }`}
+                  >
+                    {copiedKey === `day:${group.date}` ? (
+                      <Check className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden="true" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                    <span>{copiedKey === `day:${group.date}` ? 'Copied' : 'Copy Day'}</span>
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -458,6 +515,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                     log={log}
                     onEdit={onEditLog}
                     onDelete={onRequestDeleteLog}
+                    onCopied={onNotify}
                   />
                 ))}
               </div>
@@ -505,6 +563,23 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                     </td>
                     <td className="py-3.5 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyRow(log)}
+                          aria-label={`Copy ${log.show} on ${log.date} for WhatsApp`}
+                          title="Copy entry for WhatsApp"
+                          className={`w-8 h-8 rounded-full fl-nested inline-flex items-center justify-center transition-colors cursor-pointer ${
+                            copiedKey === `row:${log.id}`
+                              ? 'border-[#E5F73B] text-[#5C6600] dark:text-[#E5F73B]'
+                              : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-[#E5F73B]'
+                          }`}
+                        >
+                          {copiedKey === `row:${log.id}` ? (
+                            <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                        </button>
                         <button
                           type="button"
                           onClick={() => onEditLog(log)}
