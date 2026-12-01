@@ -11,7 +11,9 @@ import {
 interface UseSwipeTabsOptions {
   activeTab: NavTab;
   disabled?: boolean;
+  reducedMotion?: boolean;
   onSwipeCommit: (nextTab: NavTab, direction: 'left' | 'right') => void;
+  onDragProgress?: (progress: number, isDragging: boolean) => void;
 }
 
 const INTERACTIVE_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT', 'OPTION']);
@@ -26,22 +28,29 @@ function isInsideProtectedZone(target: EventTarget | null): boolean {
 
 /**
  * 60fps zero-re-render Instagram-style horizontal tab swipe hook.
- * Manipulates the container DOM node directly via GPU translate3d during touchmove
+ * Manipulates the container DOM node directly via GPU translate3d during touchmove,
+ * emits normalized [-1, +1] drag progress for the finger-tracked bottom dock pill,
  * and only updates React state once on touchend if a tab change is committed.
  */
 export function useSwipeTabs({
   activeTab,
   disabled = false,
+  reducedMotion = false,
   onSwipeCommit,
+  onDragProgress,
 }: UseSwipeTabsOptions) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const activeTabRef = useRef<NavTab>(activeTab);
   const disabledRef = useRef<boolean>(disabled);
+  const reducedMotionRef = useRef<boolean>(reducedMotion);
   const onCommitRef = useRef(onSwipeCommit);
+  const onDragProgressRef = useRef(onDragProgress);
 
   activeTabRef.current = activeTab;
   disabledRef.current = disabled;
+  reducedMotionRef.current = reducedMotion;
   onCommitRef.current = onSwipeCommit;
+  onDragProgressRef.current = onDragProgress;
 
   useEffect(() => {
     const el = containerRef.current;
@@ -57,9 +66,10 @@ export function useSwipeTabs({
     let velocityX = 0;
     let rafId: number | null = null;
     let pendingTranslateX = 0;
+    let pendingProgress = 0;
 
     const applyTransform = (x: number, withTransition: boolean) => {
-      if (withTransition) {
+      if (withTransition && !reducedMotionRef.current) {
         el.style.transition = 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)';
       } else {
         el.style.transition = 'none';
@@ -80,7 +90,7 @@ export function useSwipeTabs({
           el.style.transform = '';
           el.style.willChange = '';
         }
-      }, 270);
+      }, reducedMotionRef.current ? 0 : 270);
     };
 
     const handleTouchStart = (e: TouchEvent) => {
@@ -98,6 +108,7 @@ export function useSwipeTabs({
       lastTime = startTime;
       velocityX = 0;
       pendingTranslateX = 0;
+      pendingProgress = 0;
     };
 
     const handleTouchMove = (e: TouchEvent) => {
@@ -130,19 +141,25 @@ export function useSwipeTabs({
         lastX = touch.clientX;
         lastTime = now;
 
+        const safeWidth = Math.max(240, window.innerWidth);
         const currentIndex = TAB_ORDER.indexOf(activeTabRef.current);
         pendingTranslateX = computeDraggedOffset(
           deltaX,
           currentIndex,
           TAB_ORDER.length,
-          window.innerWidth
+          safeWidth
         );
+        const maxDrag = Math.max(120, safeWidth * 0.42);
+        pendingProgress = Math.max(-1, Math.min(1, -pendingTranslateX / maxDrag));
 
         if (rafId === null) {
           rafId = window.requestAnimationFrame(() => {
             rafId = null;
             if (tracking && axis === 'horizontal') {
-              applyTransform(pendingTranslateX, false);
+              if (!reducedMotionRef.current) {
+                applyTransform(pendingTranslateX, false);
+                onDragProgressRef.current?.(pendingProgress, true);
+              }
             }
           });
         }
@@ -187,6 +204,7 @@ export function useSwipeTabs({
         onCommitRef.current(nextTab, step > 0 ? 'left' : 'right');
       } else {
         resetTransformSmooth();
+        onDragProgressRef.current?.(0, false);
       }
     };
 

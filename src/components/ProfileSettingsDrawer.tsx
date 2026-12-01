@@ -12,6 +12,7 @@ import {
   Plus,
   Sparkles,
   Sun,
+  Wind,
   X,
 } from 'lucide-react';
 import type {
@@ -30,6 +31,7 @@ import {
   normalizeReminderTime,
 } from '../utils/reminderLogic';
 import { PWAInstallAction } from './NavigationShell';
+import { useMotionPreference } from '../hooks/useMotionPreference';
 
 interface ProfileSettingsDrawerProps {
   isOpen: boolean;
@@ -70,6 +72,14 @@ export const ProfileSettingsDrawer: React.FC<ProfileSettingsDrawerProps> = ({
   onResetAllLogs,
   onSignOut,
 }) => {
+  const {
+    preference: motionPreference,
+    osPrefersReduced,
+    isReducedMotion,
+    toggleReducedMotion,
+    setPreference: setMotionPreference,
+  } = useMotionPreference();
+
   const [displayName, setDisplayName] = useState(settings.displayName);
   const [roleTitle, setRoleTitle] = useState(settings.roleTitle);
   const [bioDescription, setBioDescription] = useState(settings.bioDescription);
@@ -687,6 +697,64 @@ export const ProfileSettingsDrawer: React.FC<ProfileSettingsDrawerProps> = ({
                 </>
               )}
             </button>
+
+            {/* Reduce Motion Toggle */}
+            <div className="rounded-[22px] p-4 bg-zinc-50 dark:bg-gradient-to-b dark:from-[#1B1B20] dark:to-[#131316] border border-zinc-200/90 dark:border-white/[0.08]">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-2xl bg-[#111114] dark:bg-[#E5F73B]/12 text-[#E5F73B] border border-zinc-800 dark:border-[#E5F73B]/25 flex items-center justify-center shrink-0 mt-0.5">
+                    <Wind className="w-4 h-4" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <h4 className="text-sm font-bold text-zinc-950 dark:text-white">
+                      Reduce Motion
+                    </h4>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
+                      Turn off animations and haptic feedback. Automatically turns on when your device has Reduce Motion enabled.
+                    </p>
+                    {osPrefersReduced && motionPreference === 'system' && (
+                      <p
+                        data-testid="reduce-motion-system-caption"
+                        className="mt-1.5 text-[11px] font-semibold text-[#5F6E00] dark:text-[#E5F73B]"
+                      >
+                        Following device setting
+                      </p>
+                    )}
+                    {osPrefersReduced && motionPreference !== 'system' && (
+                      <button
+                        type="button"
+                        onClick={() => setMotionPreference('system')}
+                        className="mt-1.5 text-[11px] font-semibold text-zinc-600 dark:text-zinc-400 underline hover:text-zinc-950 dark:hover:text-[#E5F73B] cursor-pointer"
+                      >
+                        Follow device setting
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={isReducedMotion}
+                  aria-label="Reduce Motion"
+                  data-testid="reduce-motion-switch"
+                  onClick={toggleReducedMotion}
+                  className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors cursor-pointer mt-0.5 ${
+                    isReducedMotion
+                      ? 'bg-[#E5F73B] border-[#E5F73B]'
+                      : 'bg-zinc-300 dark:bg-[#23232A] border-zinc-300 dark:border-white/15'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-5 w-5 transform rounded-full shadow-sm transition-transform ${
+                      isReducedMotion
+                        ? 'translate-x-6 bg-[#09090B]'
+                        : 'translate-x-1 bg-white dark:bg-zinc-400'
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
   Calendar,
   Check,
   Clock,
@@ -36,16 +37,20 @@ import {
   type RecentShowQuickFill,
 } from '../utils/episodeUtils';
 import { generateUid } from '../services/firestoreService';
-import { SignaturePillButton, SparkAccent } from './BrandIcons';
+import { formatSavedDelta } from '../utils/motionPhysics';
+import { useMotionPreference } from '../hooks/useMotionPreference';
+import { SparkAccent } from './BrandIcons';
 
 interface LogWorkViewProps {
   logs: WorkLog[];
   brands: string[];
   todayIso: string;
   editingLog: WorkLog | null;
+  inSheet?: boolean;
   onAddBrand: (newBrand: string) => Promise<void>;
-  onSubmit: (draft: WorkLogDraft, editingId: string | null) => Promise<void>;
+  onSubmit: (draft: WorkLogDraft, editingId: string | null) => Promise<boolean>;
   onCancel: () => void;
+  onCelebrationDone?: () => void;
 }
 
 interface EpisodeRowState {
@@ -69,10 +74,13 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
   brands,
   todayIso,
   editingLog,
+  inSheet = false,
   onAddBrand,
   onSubmit,
   onCancel,
+  onCelebrationDone,
 }) => {
+  const { isReducedMotion, triggerHaptic } = useMotionPreference();
   const yesterdayIso = useMemo(() => shiftIsoDays(todayIso, -1), [todayIso]);
 
   const [date, setDate] = useState(editingLog?.date ?? todayIso);
@@ -101,16 +109,23 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
   const [errors, setErrors] = useState<WorkLogValidationErrors>({});
   const [submitting, setSubmitting] = useState(false);
   const [quickFillFlash, setQuickFillFlash] = useState(false);
+  const [celebrating, setCelebrating] = useState(false);
+  const [savedDeltaText, setSavedDeltaText] = useState('');
+  const [celebrationKey, setCelebrationKey] = useState(0);
 
   const dateInputRef = useRef<HTMLInputElement>(null);
   const firstMinInputRef = useRef<HTMLInputElement | null>(null);
   const chipsStripRef = useRef<HTMLDivElement | null>(null);
   const flashTimerRef = useRef<number | null>(null);
+  const celebrationTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
       if (flashTimerRef.current) {
         window.clearTimeout(flashTimerRef.current);
+      }
+      if (celebrationTimerRef.current) {
+        window.clearTimeout(celebrationTimerRef.current);
       }
     };
   }, []);
@@ -198,9 +213,7 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
   };
 
   const triggerQuickFillFeedback = () => {
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate(10);
-    }
+    triggerHaptic(10);
     setQuickFillFlash(true);
     if (flashTimerRef.current) {
       window.clearTimeout(flashTimerRef.current);
@@ -271,8 +284,20 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
     setErrors((prev) => ({ ...prev, brand: undefined }));
   };
 
+  const resetNewDraftFields = () => {
+    setDate(todayIso);
+    setEpisodeRows([makeEmptyRow()]);
+    setCreations('');
+    setCorrections('');
+    setExtraCorrections('');
+    setDescription('');
+    setErrors({});
+  };
+
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting || celebrating) return;
+
     const draft: WorkLogDraft = {
       date,
       brand,
@@ -290,42 +315,72 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
       return;
     }
 
+    const durationToCelebrate = entryTotalSeconds;
+    const wasEditing = Boolean(editingLog);
     setSubmitting(true);
     try {
-      await onSubmit(draft, editingLog ? editingLog.id : null);
+      const ok = await onSubmit(draft, editingLog ? editingLog.id : null);
+      if (ok) {
+        triggerHaptic([12, 40, 12]);
+        setSavedDeltaText(formatSavedDelta(durationToCelebrate));
+        setCelebrationKey((k) => k + 1);
+        setCelebrating(true);
+
+        if (celebrationTimerRef.current) {
+          window.clearTimeout(celebrationTimerRef.current);
+        }
+
+        const holdMs = isReducedMotion ? 850 : 1100;
+        celebrationTimerRef.current = window.setTimeout(() => {
+          setCelebrating(false);
+          if (!wasEditing) {
+            resetNewDraftFields();
+          }
+          onCelebrationDone?.();
+        }, holdMs);
+      }
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
-      {/* Header */}
-      <header>
-        <button
-          type="button"
-          onClick={onCancel}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-500 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white transition-colors mb-3 cursor-pointer"
-        >
-          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-          <span>Back to Dashboard</span>
-        </button>
+    <div className={inSheet ? 'space-y-4' : 'max-w-3xl mx-auto space-y-6'}>
+      {/* Header (hidden when rendered inside native Edit Log BottomSheet) */}
+      {!inSheet ? (
+        <header>
+          <button
+            type="button"
+            onClick={onCancel}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-500 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white transition-colors mb-3 cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+            <span>Back to Dashboard</span>
+          </button>
 
-        <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-zinc-950 dark:text-white leading-tight">
-          {editingLog ? 'Edit Your ' : 'Log Your '}
-          <span className="relative inline-block text-zinc-950 dark:text-[#E5F73B]">
-            <SparkAccent className="w-6 h-5 absolute -top-4 -right-5 pointer-events-none" />
-            <span className="dark:text-[#E5F73B] underline decoration-[#E5F73B] decoration-4 underline-offset-4 dark:no-underline">
-              Work
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-zinc-950 dark:text-white leading-tight">
+            {editingLog ? 'Edit Your ' : 'Log Your '}
+            <span className="relative inline-block text-zinc-950 dark:text-[#E5F73B]">
+              <SparkAccent className="w-6 h-5 absolute -top-4 -right-5 pointer-events-none" />
+              <span className="dark:text-[#E5F73B] underline decoration-[#E5F73B] decoration-4 underline-offset-4 dark:no-underline">
+                Work
+              </span>
             </span>
-          </span>
-        </h1>
-        <p className="mt-1.5 text-sm text-zinc-600 dark:text-zinc-400 font-medium">
-          {editingLog
-            ? `Updating ${editingLog.show} · ${formatReadableDate(editingLog.date)}`
-            : 'Record your creative flow'}
-        </p>
-      </header>
+          </h1>
+          <p className="mt-1.5 text-sm text-zinc-600 dark:text-zinc-400 font-medium">
+            {editingLog
+              ? `Updating ${editingLog.show} · ${formatReadableDate(editingLog.date)}`
+              : 'Record your creative flow'}
+          </p>
+        </header>
+      ) : (
+        editingLog && (
+          <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+            Updating <span className="font-bold text-zinc-900 dark:text-zinc-200">{editingLog.show}</span> ·{' '}
+            {formatReadableDate(editingLog.date)}
+          </p>
+        )
+      )}
 
       <form onSubmit={handleFormSubmit} noValidate className="space-y-4">
         {/* 1. DATE CARD */}
@@ -922,14 +977,75 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
           </div>
         </section>
 
-        {/* 6. PRIMARY ACTION CTA */}
-        <div className="pt-2">
-          <SignaturePillButton
+        {/* 6. PRIMARY ACTION CTA WITH EPISODE-SAVED MICRO-CELEBRATION */}
+        <div className="pt-2 relative flex items-center justify-center">
+          {/* Floating Volt Delta Badge (+MM:SS) — skipped under Reduce Motion */}
+          {celebrating && !isReducedMotion && savedDeltaText && (
+            <div
+              key={celebrationKey}
+              data-testid="saved-delta-badge"
+              aria-hidden="true"
+              className="pointer-events-none absolute left-1/2 -top-3 z-20 px-3.5 py-1 rounded-full bg-[#111114] dark:bg-[#E5F73B] text-[#E5F73B] dark:text-[#09090B] border border-[#E5F73B]/50 dark:border-transparent font-mono text-sm font-extrabold tabular-nums shadow-[0_8px_24px_rgba(0,0,0,0.3)] animate-saved-delta whitespace-nowrap"
+            >
+              {savedDeltaText}
+            </div>
+          )}
+
+          <button
             type="submit"
-            label={editingLog ? 'Update Work Log' : 'Save Work Log'}
-            icon="arrow"
-            disabled={submitting}
-          />
+            disabled={submitting || celebrating}
+            data-testid="log-submit-button"
+            data-state={celebrating ? 'celebrating' : submitting ? 'submitting' : 'ready'}
+            aria-live="polite"
+            className={`group relative h-14 rounded-full font-bold text-[15px] tracking-tight flex items-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5F73B] focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-100 dark:focus-visible:ring-offset-[#08080A] ${
+              celebrating
+                ? isReducedMotion
+                  ? 'w-full justify-center bg-[#E5F73B] text-[#09090B] shadow-md'
+                  : 'w-[156px] justify-center bg-[#E5F73B] text-[#09090B] shadow-[0_12px_32px_rgba(229,247,59,0.34)] transition-[width,background-color,color,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
+                : 'w-full justify-between pl-6 pr-2 bg-[#111114] text-white dark:bg-[#1E1E24] dark:text-white border border-zinc-800 dark:border-white/10 shadow-[0_12px_32px_rgba(0,0,0,0.18)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.45)] hover:bg-[#1A1A20] dark:hover:bg-[#26262E] disabled:opacity-60 transition-[width,background-color,color,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
+            }`}
+          >
+            {celebrating ? (
+              isReducedMotion ? (
+                <span className="inline-flex items-center gap-1.5 font-extrabold">
+                  Saved ✓
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-2 font-extrabold">
+                  <svg
+                    key={celebrationKey}
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    className="w-5 h-5 shrink-0"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M5 12.5L9.5 17L19 7.5"
+                      stroke="currentColor"
+                      strokeWidth="2.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="animate-check-draw"
+                    />
+                  </svg>
+                  <span>Saved</span>
+                </span>
+              )
+            ) : (
+              <>
+                <span className="font-semibold">
+                  {submitting
+                    ? 'Saving...'
+                    : editingLog
+                    ? 'Update Episode Log'
+                    : 'Save Episode Log'}
+                </span>
+                <span className="w-10 h-10 rounded-full bg-[#E5F73B] text-[#09090B] flex items-center justify-center transition-transform duration-150 group-hover:translate-x-0.5 shrink-0">
+                  <ArrowRight className="w-5 h-5 stroke-[2.5]" aria-hidden="true" />
+                </span>
+              </>
+            )}
+          </button>
         </div>
       </form>
     </div>

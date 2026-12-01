@@ -49,6 +49,7 @@ import {
 import { BrandLogo } from './BrandLogo';
 import { SparkAccent } from './BrandIcons';
 import { EfficiencyAnalyticsCard } from './EfficiencyAnalyticsCard';
+import { OdometerNumber } from './OdometerNumber';
 
 interface InsightsPageProps {
   logs: WorkLog[];
@@ -465,10 +466,10 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
             </div>
             <div className="mt-2 flex items-baseline gap-2 flex-wrap">
               <span className="font-mono text-4xl sm:text-5xl font-extrabold tracking-tight text-zinc-950 dark:text-white tabular-nums">
-                {currentHero.main}
+                <OdometerNumber value={currentHero.main} />
               </span>
               <span className="font-mono text-xl font-semibold text-zinc-400 dark:text-zinc-500 tabular-nums">
-                {currentHero.seconds}
+                <OdometerNumber value={currentHero.seconds} />
               </span>
               <span className="font-mono text-sm font-semibold text-zinc-500 dark:text-zinc-400 tabular-nums">
                 / {goalHoursVal}h target
@@ -478,7 +479,7 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
 
           <div className="flex items-center gap-2 self-start">
             <span className="h-10 px-4 rounded-full bg-[#111114] dark:bg-[#E5F73B] text-white dark:text-[#09090B] font-mono text-sm font-extrabold inline-flex items-center tabular-nums">
-              {pace.goalPercent}%
+              <OdometerNumber value={`${pace.goalPercent}%`} />
             </span>
             <button
               type="button"
@@ -652,8 +653,9 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
                   <Flame className="w-4 h-4 text-amber-500 dark:text-[#E5F73B]" aria-hidden="true" />
                   <span>Current Streak</span>
                 </div>
-                <p className="mt-2 font-mono text-2xl font-extrabold text-zinc-950 dark:text-white tabular-nums">
-                  {dailyStreak} {dailyStreak === 1 ? 'day' : 'days'}
+                <p className="mt-2 font-mono text-2xl font-extrabold text-zinc-950 dark:text-white tabular-nums inline-flex items-baseline gap-1.5">
+                  <OdometerNumber value={String(dailyStreak)} />
+                  <span>{dailyStreak === 1 ? 'day' : 'days'}</span>
                 </p>
               </div>
 
@@ -662,8 +664,9 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
                   <Trophy className="w-4 h-4 text-[#7A8700] dark:text-[#E5F73B]" aria-hidden="true" />
                   <span>Longest Streak</span>
                 </div>
-                <p className="mt-2 font-mono text-2xl font-extrabold text-zinc-950 dark:text-white tabular-nums">
-                  {longestStreak} {longestStreak === 1 ? 'day' : 'days'}
+                <p className="mt-2 font-mono text-2xl font-extrabold text-zinc-950 dark:text-white tabular-nums inline-flex items-baseline gap-1.5">
+                  <OdometerNumber value={String(longestStreak)} />
+                  <span>{longestStreak === 1 ? 'day' : 'days'}</span>
                 </p>
               </div>
 
@@ -673,7 +676,7 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
                   <span>Active Days</span>
                 </div>
                 <p className="mt-2 font-mono text-2xl font-extrabold text-zinc-950 dark:text-white tabular-nums">
-                  {periodSummary.activeDays}
+                  <OdometerNumber value={String(periodSummary.activeDays)} />
                 </p>
               </div>
 
@@ -683,7 +686,7 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
                   <span>Avg / Active Day</span>
                 </div>
                 <p className="mt-2 font-mono text-2xl font-extrabold text-zinc-950 dark:text-white tabular-nums">
-                  {formatShortDuration(avgPerActiveDaySec)}
+                  <OdometerNumber value={formatShortDuration(avgPerActiveDaySec)} />
                 </p>
               </div>
             </div>

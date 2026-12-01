@@ -32,14 +32,14 @@ import {
   getWeekDays,
 } from '../utils/metrics';
 import {
-  buildWhatsAppShareUrl,
   copyTextToClipboard,
   formatDailyWhatsAppUpdate,
   formatSingleLogWhatsAppUpdate,
-  tryNativeShareUpdate,
 } from '../utils/whatsappFormatter';
 import { SignaturePillButton, SparkAccent } from './BrandIcons';
 import { BrandLogo } from './BrandLogo';
+import { OdometerNumber } from './OdometerNumber';
+import type { WhatsAppPreviewPayload } from './WhatsAppPreviewSheet';
 
 interface DashboardViewProps {
   logs: WorkLog[];
@@ -63,6 +63,7 @@ interface DashboardViewProps {
   onNavigateLogWork: () => void;
   onEditLog: (log: WorkLog) => void;
   onRequestDeleteLog: (log: WorkLog) => void;
+  onOpenWhatsAppPreview: (payload: WhatsAppPreviewPayload) => void;
   onNotify: (message: string) => void;
 }
 
@@ -280,7 +281,7 @@ const DashboardKpiGrid: React.FC<{
         data-testid="today-output-value"
         className="mt-3 font-mono text-2xl sm:text-[28px] font-bold tracking-tight text-zinc-950 dark:text-white tabular-nums"
       >
-        {formatShortDuration(todaySummary.totalSeconds)}
+        <OdometerNumber value={formatShortDuration(todaySummary.totalSeconds)} />
       </div>
       <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
         {todaySummary.episodeCount}{' '}
@@ -308,9 +309,10 @@ const DashboardKpiGrid: React.FC<{
       <div className="mt-3">
         <span
           data-testid="streak-value"
-          className="font-mono text-2xl sm:text-[28px] font-bold tracking-tight text-zinc-950 dark:text-white tabular-nums"
+          className="font-mono text-2xl sm:text-[28px] font-bold tracking-tight text-zinc-950 dark:text-white tabular-nums inline-flex items-baseline gap-1.5"
         >
-          {dailyStreak} {dailyStreak === 1 ? 'day' : 'days'}
+          <OdometerNumber value={String(dailyStreak)} />
+          <span>{dailyStreak === 1 ? 'day' : 'days'}</span>
         </span>
       </div>
       <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400">
@@ -332,9 +334,9 @@ const DashboardKpiGrid: React.FC<{
       </div>
       <div
         data-testid="monthly-episodes-value"
-        className="mt-3 font-mono text-2xl sm:text-[28px] font-bold tracking-tight text-zinc-950 dark:text-white tabular-nums"
+        className="mt-3 font-mono text-2xl sm:text-[28px] font-bold tracking-tight text-zinc-950 dark:text-white tabular-nums inline-flex items-baseline gap-1.5"
       >
-        {monthlySummary.episodeCount}{' '}
+        <OdometerNumber value={String(monthlySummary.episodeCount)} />
         <span className="text-base font-semibold text-zinc-500 dark:text-zinc-400">
           {monthlySummary.episodeCount === 1 ? 'ep' : 'eps'}
         </span>
@@ -373,6 +375,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigateLogWork,
   onEditLog,
   onRequestDeleteLog,
+  onOpenWhatsAppPreview,
   onNotify,
 }) => {
   const [searchOpen, setSearchOpen] = useState(false);
@@ -429,11 +432,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return formatDailyWhatsAppUpdate(selectedDateIso, visibleLogs);
   }, [showWholeMonth, visibleLogs, selectedDateIso]);
 
-  const whatsappShareHref = useMemo(
-    () => (dailyUpdateText ? buildWhatsAppShareUrl(dailyUpdateText) : ''),
-    [dailyUpdateText]
-  );
-
   const handleCopyDailyUpdate = async () => {
     if (!dailyUpdateText) return;
     const ok = await copyTextToClipboard(dailyUpdateText);
@@ -444,38 +442,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     } else {
       onNotify('Could not copy daily update right now.');
     }
-  };
-
-  const handleShareDailyUpdate = (e: React.MouseEvent<HTMLAnchorElement>) => {
-    if (!dailyUpdateText) {
-      e.preventDefault();
-      return;
-    }
-
-    const canUseNativeShare =
-      typeof navigator !== 'undefined' &&
-      typeof navigator.share === 'function' &&
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(pointer: coarse)').matches;
-
-    if (!canUseNativeShare) {
-      // Let native <a href="https://wa.me/?text=..." target="_blank"> navigate cleanly
-      return;
-    }
-
-    e.preventDefault();
-    void tryNativeShareUpdate(dailyUpdateText).then((handled) => {
-      if (!handled && whatsappShareHref) {
-        const link = document.createElement('a');
-        link.href = whatsappShareHref;
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-      }
-    });
   };
 
   return (
@@ -624,11 +590,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="mt-5 sm:mt-6">
             <div
               data-testid="hero-monthly-total"
-              className="font-mono text-4xl sm:text-6xl font-bold tracking-tight text-white tabular-nums leading-none"
+              className="font-mono text-4xl sm:text-6xl font-bold tracking-tight text-white tabular-nums leading-none inline-flex items-baseline flex-wrap"
             >
-              {heroDur.main}
+              <OdometerNumber value={heroDur.main} />
               <span className="text-xl sm:text-3xl font-semibold text-zinc-400 ml-1">
-                {heroDur.seconds}
+                <OdometerNumber value={heroDur.seconds} />
               </span>
             </div>
             <p className="mt-2.5 text-sm text-zinc-300 font-medium tabular-nums">
@@ -652,7 +618,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </span>
               </button>
               <span className="font-mono font-bold text-[#E5F73B] tabular-nums">
-                {monthlySummary.goalPercent}%
+                <OdometerNumber value={`${monthlySummary.goalPercent}%`} />
               </span>
             </div>
 
@@ -790,17 +756,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <span>{copiedDaily ? 'Copied' : 'Copy Update'}</span>
                 </button>
 
-                <a
-                  href={whatsappShareHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={handleShareDailyUpdate}
-                  aria-label="Share daily update on WhatsApp"
-                  title="Send via WhatsApp"
-                  className="w-10 h-10 rounded-full fl-nested hover:border-emerald-500/60 hover:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 inline-flex items-center justify-center transition-colors shrink-0"
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!dailyUpdateText) return;
+                    onOpenWhatsAppPreview({
+                      title: 'WhatsApp Update Preview',
+                      subtitle: `${formatReadableDate(selectedDateIso)} · ${selectedDaySummary.episodeCount} ${
+                        selectedDaySummary.episodeCount === 1 ? 'Episode' : 'Episodes'
+                      }`,
+                      message: dailyUpdateText,
+                    });
+                  }}
+                  data-testid="dashboard-whatsapp-preview-btn"
+                  aria-label="Preview and share daily update on WhatsApp"
+                  title="Preview & share on WhatsApp"
+                  className="w-10 h-10 rounded-full fl-nested hover:border-emerald-500/60 hover:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                 >
                   <MessageCircle className="w-4 h-4" aria-hidden="true" />
-                </a>
+                </button>
               </>
             )}
 

@@ -8,6 +8,7 @@ import {
   FileText,
   Layers,
   List,
+  MessageCircle,
   Pencil,
   Plus,
   Search,
@@ -38,6 +39,7 @@ import {
 import { EpisodeLogCard } from './DashboardView';
 import { SignaturePillButton, SparkAccent } from './BrandIcons';
 import { BrandLogo } from './BrandLogo';
+import type { WhatsAppPreviewPayload } from './WhatsAppPreviewSheet';
 
 interface HistoryViewProps {
   logs: WorkLog[];
@@ -47,6 +49,7 @@ interface HistoryViewProps {
   onEditLog: (log: WorkLog) => void;
   onRequestDeleteLog: (log: WorkLog) => void;
   onOpenExportModal: (format: ExportFormat, brand?: string) => void;
+  onOpenWhatsAppPreview: (payload: WhatsAppPreviewPayload) => void;
   onNotify: (message: string) => void;
 }
 
@@ -66,6 +69,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   onEditLog,
   onRequestDeleteLog,
   onOpenExportModal,
+  onOpenWhatsAppPreview,
   onNotify,
 }) => {
   const [preset, setPreset] = useState<HistoryTimePreset>('all');
@@ -504,6 +508,23 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                       <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                     )}
                     <span>{copiedKey === `day:${group.date}` ? 'Copied' : 'Copy Day'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenWhatsAppPreview({
+                        title: 'WhatsApp Update Preview',
+                        subtitle: `${formatReadableDate(group.date)} · ${group.episodeCount} ${
+                          group.episodeCount === 1 ? 'Episode' : 'Episodes'
+                        }`,
+                        message: formatDailyWhatsAppUpdate(group.date, group.logs),
+                      })
+                    }
+                    aria-label={`Preview ${formatReadableDate(group.date)} WhatsApp update`}
+                    title="Preview & share on WhatsApp"
+                    className="w-8 h-8 rounded-full fl-nested hover:border-emerald-500/60 hover:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 </div>
               </div>

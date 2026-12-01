@@ -73,7 +73,7 @@ export const ToastBanner: React.FC<ToastBannerProps> = ({ message, onDismiss }) 
     <div
       role="status"
       aria-live="polite"
-      className="animate-panel-enter fixed bottom-24 lg:bottom-6 right-4 sm:right-6 z-50 max-w-sm flex items-center gap-2.5 rounded-full bg-[#111114] dark:bg-[#1E1E24] text-white border border-[#E5F73B]/40 px-4 py-3 shadow-2xl"
+      className="animate-panel-enter fixed top-4 left-1/2 -translate-x-1/2 lg:top-auto lg:left-auto lg:translate-x-0 lg:bottom-6 lg:right-6 z-[60] w-[calc(100%-32px)] max-w-sm flex items-center gap-2.5 rounded-full bg-[#111114] dark:bg-[#1E1E24] text-white border border-[#E5F73B]/40 px-4 py-3 shadow-2xl"
     >
       <CheckCircle2 className="w-4 h-4 text-[#E5F73B] shrink-0" aria-hidden="true" />
       <span className="text-sm font-medium">{message}</span>

@@ -9,7 +9,7 @@ import {
   type WorkLogDraft,
 } from './types/workLog';
 import { useAuth } from './contexts/AuthContext';
-import { firestoreService } from './services/firestoreService';
+import { firestoreService, generateUid } from './services/firestoreService';
 import {
   registerPeriodicReminderSync,
   syncReminderState,
@@ -28,6 +28,8 @@ import {
   calculateMonthlySummary,
   formatMonthLabel,
   parseLocalIsoDate,
+  shiftIsoDays,
+  sumEpisodesDuration,
   toLocalIsoDate,
 } from './utils/metrics';
 import {
@@ -35,7 +37,6 @@ import {
   resolveInitialTabFromSearch,
 } from './utils/reminderLogic';
 import { getYesterdayIstIso } from './utils/episodeUtils';
-import { shiftIsoDays } from './utils/metrics';
 import { useDynamicBrandFavicon } from './components/BrandLogo';
 import { AppSplashLoader } from './components/AppSplashLoader';
 import { IntroSlides } from './components/IntroSlides';
@@ -50,6 +51,11 @@ import { TeamsComingSoonPage } from './components/TeamsComingSoonPage';
 import { ProfileSettingsDrawer } from './components/ProfileSettingsDrawer';
 import { ExportModal } from './components/ExportModal';
 import { DeleteConfirmModal, ForegroundPushToast, ToastBanner } from './components/Modals';
+import { BottomSheet } from './components/BottomSheet';
+import {
+  WhatsAppPreviewSheet,
+  type WhatsAppPreviewPayload,
+} from './components/WhatsAppPreviewSheet';
 
 const THEME_PREF_KEY = 'framelog_theme';
 const INTRO_SEEN_KEY = 'framelog_intro_seen';
@@ -252,6 +258,7 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
 
   const [editingLog, setEditingLog] = useState<WorkLog | null>(null);
+  const [whatsappPreview, setWhatsappPreview] = useState<WhatsAppPreviewPayload | null>(null);
   const [pendingDeleteLog, setPendingDeleteLog] = useState<WorkLog | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileFocusSection, setProfileFocusSection] = useState<'reminder' | null>(null);
@@ -701,21 +708,86 @@ export default function App() {
   };
 
   const handleSelectTab = (tab: NavTab) => {
-    if (tab !== 'log') {
-      setEditingLog(null);
-    }
     setActiveTab(tab);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleStartEditLog = (log: WorkLog) => {
     setEditingLog(log);
-    setActiveTab('log');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleSubmitLog = async (draft: WorkLogDraft, editingId: string | null) => {
-    if (!user) return;
+  const handleSubmitLog = async (
+    draft: WorkLogDraft,
+    editingId: string | null
+  ): Promise<boolean> => {
+    // DEV-only preview mode support (no Firestore write when previewDemo=1)
+    if (!user && isDevPreviewDemo) {
+      const normalizedEpisodes = draft.episodes.map((ep) => ({
+        id: ep.id || generateUid('ep'),
+        episodeNo: ep.episodeNo.trim(),
+        durationMin: ep.durationMin,
+        durationSec: ep.durationSec,
+        durationSeconds: ep.durationMin * 60 + ep.durationSec,
+      }));
+      const totalDurationSeconds = sumEpisodesDuration(draft.episodes);
+      const now = Date.now();
+
+      if (editingId) {
+        setLogs((prev) =>
+          prev.map((item) =>
+            item.id === editingId
+              ? {
+                  ...item,
+                  date: draft.date,
+                  brand: draft.brand.trim(),
+                  show: draft.show.trim(),
+                  episodes: normalizedEpisodes,
+                  totalDurationSeconds,
+                  creations: draft.creations.trim(),
+                  corrections: draft.corrections.trim(),
+                  extraCorrections: draft.extraCorrections.trim(),
+                  description: draft.description.trim(),
+                  updatedAt: now,
+                }
+              : item
+          )
+        );
+        showToast(
+          `Updated ${draft.show.trim()} (${draft.episodes.length} ${
+            draft.episodes.length === 1 ? 'ep' : 'eps'
+          }).`
+        );
+      } else {
+        const created: WorkLog = {
+          id: generateUid('demo'),
+          date: draft.date,
+          brand: draft.brand.trim(),
+          show: draft.show.trim(),
+          episodes: normalizedEpisodes,
+          totalDurationSeconds,
+          creations: draft.creations.trim(),
+          corrections: draft.corrections.trim(),
+          extraCorrections: draft.extraCorrections.trim(),
+          description: draft.description.trim(),
+          createdAt: now,
+          updatedAt: now,
+        };
+        setLogs((prev) => [created, ...prev]);
+        const loggedDate = parseLocalIsoDate(created.date);
+        setSelectedYear(loggedDate.getFullYear());
+        setSelectedMonth(loggedDate.getMonth());
+        setSelectedDateIso(created.date);
+        setShowWholeMonth(false);
+        showToast(
+          `Saved ${created.show} (${created.episodes.length} ${
+            created.episodes.length === 1 ? 'ep' : 'eps'
+          }).`
+        );
+      }
+      return true;
+    }
+
+    if (!user) return false;
     try {
       if (editingId) {
         await firestoreService.updateWorkLog(user.uid, editingId, draft);
@@ -738,11 +810,10 @@ export default function App() {
         );
       }
 
-      setEditingLog(null);
-      setActiveTab('dashboard');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return true;
     } catch {
       showToast('Could not save work log. Please check your connection and try again.');
+      return false;
     }
   };
 
@@ -858,7 +929,13 @@ export default function App() {
             photoURL={effectiveUser.photoURL || settings.photoURL}
             theme={theme}
             dailyStreak={dailyStreak}
-            swipeDisabled={profileOpen || exportModal.open || Boolean(pendingDeleteLog)}
+            swipeDisabled={
+              profileOpen ||
+              exportModal.open ||
+              Boolean(pendingDeleteLog) ||
+              Boolean(editingLog) ||
+              Boolean(whatsappPreview)
+            }
             onPrevMonth={handlePrevMonth}
             onNextMonth={handleNextMonth}
             onToggleTheme={() => void handleToggleTheme()}
@@ -905,6 +982,7 @@ export default function App() {
                     }}
                     onEditLog={handleStartEditLog}
                     onRequestDeleteLog={setPendingDeleteLog}
+                    onOpenWhatsAppPreview={setWhatsappPreview}
                     onNotify={showToast}
                   />
                 )}
@@ -914,11 +992,10 @@ export default function App() {
                     logs={logs}
                     brands={settings.customBrands}
                     todayIso={todayIso}
-                    editingLog={editingLog}
+                    editingLog={null}
                     onAddBrand={handleAddBrand}
                     onSubmit={handleSubmitLog}
                     onCancel={() => {
-                      setEditingLog(null);
                       setActiveTab('dashboard');
                     }}
                   />
@@ -936,6 +1013,7 @@ export default function App() {
                     onEditLog={handleStartEditLog}
                     onRequestDeleteLog={setPendingDeleteLog}
                     onOpenExportModal={handleOpenExportModal}
+                    onOpenWhatsAppPreview={setWhatsappPreview}
                     onNotify={showToast}
                   />
                 )}
@@ -1009,6 +1087,37 @@ export default function App() {
             log={pendingDeleteLog}
             onCancel={() => setPendingDeleteLog(null)}
             onConfirm={handleConfirmDelete}
+          />
+
+          {/* Native Draggable Bottom Sheet: Edit Log */}
+          <BottomSheet
+            isOpen={Boolean(editingLog)}
+            onClose={() => setEditingLog(null)}
+            title="Edit Log"
+            subtitle={editingLog ? `${editingLog.brand} · ${editingLog.show}` : undefined}
+            maxWidthClass="md:max-w-2xl"
+            testId="edit-log-sheet"
+          >
+            {editingLog && (
+              <LogWorkView
+                logs={logs}
+                brands={settings.customBrands}
+                todayIso={todayIso}
+                editingLog={editingLog}
+                inSheet
+                onAddBrand={handleAddBrand}
+                onSubmit={handleSubmitLog}
+                onCancel={() => setEditingLog(null)}
+                onCelebrationDone={() => setEditingLog(null)}
+              />
+            )}
+          </BottomSheet>
+
+          {/* Native Draggable Bottom Sheet: WhatsApp Update Preview */}
+          <WhatsAppPreviewSheet
+            preview={whatsappPreview}
+            onClose={() => setWhatsappPreview(null)}
+            onNotify={showToast}
           />
 
           <ForegroundPushToast

@@ -14,6 +14,7 @@ import {
   type EfficiencySortMode,
   type EfficiencyStatusTier,
 } from '../utils/efficiencyAnalytics';
+import { OdometerNumber } from './OdometerNumber';
 
 interface EfficiencyAnalyticsCardProps {
   logs: WorkLog[];
@@ -98,7 +99,7 @@ export const EfficiencyAnalyticsCard: React.FC<EfficiencyAnalyticsCardProps> = R
                     data-testid="efficiency-overall-pct"
                     className="font-mono text-3xl sm:text-4xl font-extrabold tracking-tight text-[#5F6E00] dark:text-[#E5F73B] tabular-nums leading-none"
                   >
-                    {overall.firstPassPct}%
+                    <OdometerNumber value={`${overall.firstPassPct}%`} />
                   </span>
                   <span className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
                     Fresh Output

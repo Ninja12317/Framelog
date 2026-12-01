@@ -17,10 +17,12 @@ import {
 import type { MonthlySummary, NavTab, ThemeMode } from '../types/workLog';
 import { formatHeroDuration } from '../utils/metrics';
 import { TAB_ORDER } from '../utils/swipeLogic';
+import { computeDockPillTransform } from '../utils/motionPhysics';
 import { BrandLogo } from './BrandLogo';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { useSwipeTabs } from '../hooks/useSwipeTabs';
+import { useMotionPreference } from '../hooks/useMotionPreference';
 
 interface NavigationShellProps {
   activeTab: NavTab;
@@ -157,9 +159,17 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
   children,
 }) => {
   const isOnline = useOnlineStatus();
+  const { isReducedMotion } = useMotionPreference();
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [transitionDir, setTransitionDir] = useState<'none' | 'left' | 'right'>('none');
   const prevTabRef = useRef<NavTab>(activeTab);
+  const dockPillRef = useRef<HTMLDivElement | null>(null);
+  const activeTabIndex = Math.max(0, TAB_ORDER.indexOf(activeTab));
+  const activeTabIndexRef = useRef<number>(activeTabIndex);
+  const reducedMotionRef = useRef<boolean>(isReducedMotion);
+
+  activeTabIndexRef.current = activeTabIndex;
+  reducedMotionRef.current = isReducedMotion;
 
   useEffect(() => {
     setAvatarFailed(false);
@@ -175,6 +185,37 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
     }
   }, [activeTab]);
 
+  // Glide or snap dock indicator pill whenever active tab or motion preference changes
+  useEffect(() => {
+    const pill = dockPillRef.current;
+    if (!pill) return;
+    const { transform } = computeDockPillTransform(
+      activeTabIndex,
+      NAV_ITEMS.length,
+      0,
+      isReducedMotion
+    );
+    pill.style.transition = isReducedMotion
+      ? 'none'
+      : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)';
+    pill.style.transform = transform;
+  }, [activeTabIndex, isReducedMotion]);
+
+  const handleDragProgress = useCallback((progress: number, isDragging: boolean) => {
+    const pill = dockPillRef.current;
+    if (!pill) return;
+    const reduced = reducedMotionRef.current;
+    const { transform } = computeDockPillTransform(
+      activeTabIndexRef.current,
+      NAV_ITEMS.length,
+      isDragging ? progress : 0,
+      reduced
+    );
+    pill.style.transition =
+      isDragging || reduced ? 'none' : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)';
+    pill.style.transform = transform;
+  }, []);
+
   const handleSwipeCommit = useCallback(
     (nextTab: NavTab, dir: 'left' | 'right') => {
       setTransitionDir(dir);
@@ -186,7 +227,9 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
   const swipeContainerRef = useSwipeTabs({
     activeTab,
     disabled: swipeDisabled,
+    reducedMotion: isReducedMotion,
     onSwipeCommit: handleSwipeCommit,
+    onDragProgress: handleDragProgress,
   });
 
   const heroDur = formatHeroDuration(monthlySummary.totalSeconds);
@@ -201,12 +244,13 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
 
   const showAvatarImage = Boolean(photoURL && !avatarFailed);
 
-  const enterAnimClass =
-    transitionDir === 'left'
-      ? 'animate-tab-from-right'
-      : transitionDir === 'right'
-      ? 'animate-tab-from-left'
-      : 'animate-panel-enter';
+  const enterAnimClass = isReducedMotion
+    ? ''
+    : transitionDir === 'left'
+    ? 'animate-tab-from-right'
+    : transitionDir === 'right'
+    ? 'animate-tab-from-left'
+    : 'animate-panel-enter';
 
   return (
     <div className="min-h-dvh ambient-canvas flex overflow-x-clip">
@@ -393,43 +437,66 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
         </div>
       )}
 
-      {/* Wider 5-Tab Mobile Floating Bottom Capsule Dock (< lg) */}
+      {/* Wider 5-Tab Mobile Floating Bottom Capsule Dock (< lg) with Finger-Tracked Indicator */}
       <nav
         aria-label="Mobile navigation"
         style={{ bottom: 'calc(16px + env(safe-area-inset-bottom, 0px))' }}
-        className="lg:hidden fixed left-1/2 -translate-x-1/2 z-40 w-[calc(100%-24px)] max-w-[430px] px-2.5 py-2 rounded-full bg-[#141417]/92 backdrop-blur-md border border-white/[0.11] shadow-[0_12px_36px_rgba(0,0,0,0.45)] flex items-center justify-between gap-1"
+        className="lg:hidden fixed left-1/2 -translate-x-1/2 z-40 w-[calc(100%-24px)] max-w-[430px] p-1.5 rounded-full bg-white/95 dark:bg-[#141417]/94 backdrop-blur-md border border-zinc-200/95 dark:border-white/[0.11] shadow-[0_12px_34px_rgba(9,9,11,0.14)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.48)]"
       >
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.mobileIcon;
-          const isActive = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => onSelectTab(item.id)}
-              aria-label={item.label}
-              aria-current={isActive ? 'page' : undefined}
-              className={`relative h-12 rounded-full flex items-center justify-center gap-1.5 transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5F73B] ${
-                isActive
-                  ? 'flex-[1.6] bg-[#E5F73B] text-[#09090B] font-semibold px-3.5 shadow-md'
-                  : 'flex-1 text-zinc-400 hover:text-white px-2'
-              }`}
-            >
-              <Icon className="w-5 h-5 stroke-[2.2] shrink-0" aria-hidden="true" />
-              {isActive && (
-                <span className="text-xs font-bold tracking-tight whitespace-nowrap leading-none">
+        <div className="relative grid grid-cols-5 items-center w-full">
+          {/* Single GPU-Accelerated Sliding / Finger-Tracked Active Pill */}
+          <div
+            ref={dockPillRef}
+            aria-hidden="true"
+            data-testid="dock-active-pill"
+            style={{
+              width: `${100 / NAV_ITEMS.length}%`,
+              transform: computeDockPillTransform(
+                activeTabIndex,
+                NAV_ITEMS.length,
+                0,
+                isReducedMotion
+              ).transform,
+            }}
+            className="pointer-events-none absolute inset-y-0 left-0 rounded-full bg-[#E5F73B] border border-[#C6D91D] dark:border-transparent shadow-[0_4px_14px_rgba(164,184,0,0.28)] dark:shadow-[0_4px_16px_rgba(229,247,59,0.25)] will-change-transform"
+          />
+
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.mobileIcon;
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelectTab(item.id)}
+                aria-label={item.label}
+                aria-current={isActive ? 'page' : undefined}
+                className={`relative z-10 h-12 rounded-full flex flex-col items-center justify-center gap-0.5 px-1 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5F73B] ${
+                  isActive
+                    ? 'text-[#09090B]'
+                    : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white'
+                }`}
+              >
+                <span className="relative inline-flex items-center justify-center">
+                  <Icon className="w-[18px] h-[18px] stroke-[2.2] shrink-0" aria-hidden="true" />
+                  {item.isSoon && !isActive && (
+                    <span
+                      aria-hidden="true"
+                      className="w-1.5 h-1.5 rounded-full bg-[#5F6E00] dark:bg-[#E5F73B] absolute -top-0.5 -right-1.5 shadow-[0_0_6px_rgba(229,247,59,0.8)]"
+                    />
+                  )}
+                </span>
+                <span
+                  className={`text-[10px] leading-none tracking-tight whitespace-nowrap ${
+                    isActive ? 'font-extrabold text-[#09090B]' : 'font-semibold'
+                  }`}
+                >
                   {item.compactLabel}
                 </span>
-              )}
-              {item.isSoon && !isActive && (
-                <span
-                  aria-hidden="true"
-                  className="w-1.5 h-1.5 rounded-full bg-[#E5F73B] absolute top-2.5 right-3 shadow-[0_0_6px_#E5F73B]"
-                />
-              )}
-            </button>
-          );
-        })}
+              </button>
+            );
+          })}
+        </div>
       </nav>
     </div>
   );
