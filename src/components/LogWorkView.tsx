@@ -4,9 +4,11 @@ import {
   Calendar,
   Check,
   Clock,
+  CopyPlus,
   Plus,
   Trash2,
   X,
+  Zap,
 } from 'lucide-react';
 import type {
   EpisodeDraft,
@@ -23,10 +25,16 @@ import {
   formatShortDuration,
   getShowSuggestions,
   shiftIsoDays,
-  suggestNextEpisodeNo,
   sumEpisodesDuration,
   validateWorkLogDraft,
 } from '../utils/metrics';
+import {
+  findCloneSetupSource,
+  getRecentShowQuickFills,
+  getYesterdayIstIso,
+  incrementEpisodeLabel,
+  type RecentShowQuickFill,
+} from '../utils/episodeUtils';
 import { generateUid } from '../services/firestoreService';
 import { SignaturePillButton, SparkAccent } from './BrandIcons';
 
@@ -92,8 +100,20 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
   const [showDropdownOpen, setShowDropdownOpen] = useState(false);
   const [errors, setErrors] = useState<WorkLogValidationErrors>({});
   const [submitting, setSubmitting] = useState(false);
+  const [quickFillFlash, setQuickFillFlash] = useState(false);
 
   const dateInputRef = useRef<HTMLInputElement>(null);
+  const firstMinInputRef = useRef<HTMLInputElement | null>(null);
+  const chipsStripRef = useRef<HTMLDivElement | null>(null);
+  const flashTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (flashTimerRef.current) {
+        window.clearTimeout(flashTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (editingLog) {
@@ -156,9 +176,76 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
     [logs, brand, show]
   );
 
+  const yesterdayIstIso = useMemo(() => getYesterdayIstIso(), []);
+
+  const recentShowChips = useMemo(() => getRecentShowQuickFills(logs, 5), [logs]);
+
+  const cloneSetupSource = useMemo(
+    () => findCloneSetupSource(logs, yesterdayIstIso),
+    [logs, yesterdayIstIso]
+  );
+
+  const displayBrands = useMemo(() => {
+    const trimmed = brand.trim();
+    if (!trimmed) return brands;
+    const exists = brands.some((b) => b.toLowerCase() === trimmed.toLowerCase());
+    return exists ? brands : [...brands, trimmed];
+  }, [brands, brand]);
+
+  const resolveBrandCasing = (targetBrand: string): string => {
+    const trimmed = targetBrand.trim();
+    return brands.find((b) => b.toLowerCase() === trimmed.toLowerCase()) ?? trimmed;
+  };
+
+  const triggerQuickFillFeedback = () => {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(10);
+    }
+    setQuickFillFlash(true);
+    if (flashTimerRef.current) {
+      window.clearTimeout(flashTimerRef.current);
+    }
+    flashTimerRef.current = window.setTimeout(() => {
+      setQuickFillFlash(false);
+    }, 700);
+  };
+
+  const handleSelectQuickFillChip = (chip: RecentShowQuickFill) => {
+    setBrand(resolveBrandCasing(chip.brand));
+    setShow(chip.show);
+    setShowDropdownOpen(false);
+    setEpisodeRows([makeEmptyRow(chip.nextEp)]);
+    setCreations('');
+    setCorrections('');
+    setExtraCorrections('');
+    setDescription('');
+    setErrors({});
+    triggerQuickFillFeedback();
+  };
+
+  const handleCloneSetup = () => {
+    if (!cloneSetupSource) return;
+    setDate(todayIso);
+    setBrand(resolveBrandCasing(cloneSetupSource.sourceLog.brand));
+    setShow(cloneSetupSource.sourceLog.show.trim());
+    setShowDropdownOpen(false);
+    setEpisodeRows([makeEmptyRow(cloneSetupSource.nextEp)]);
+    setCreations('');
+    setCorrections('');
+    setExtraCorrections('');
+    setDescription('');
+    setErrors({});
+    triggerQuickFillFeedback();
+    chipsStripRef.current?.scrollTo({ left: 0, behavior: 'smooth' });
+    window.requestAnimationFrame(() => {
+      firstMinInputRef.current?.focus();
+      firstMinInputRef.current?.select();
+    });
+  };
+
   const handleAddEpisodeRow = () => {
     const lastRow = episodeRows[episodeRows.length - 1];
-    const nextSuggestion = lastRow ? suggestNextEpisodeNo(lastRow.episodeNo) : '';
+    const nextSuggestion = lastRow ? incrementEpisodeLabel(lastRow.episodeNo) : '';
     setEpisodeRows((prev) => [...prev, makeEmptyRow(nextSuggestion)]);
     setErrors((prev) => ({ ...prev, episodes: undefined }));
   };
@@ -328,6 +415,87 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
           )}
         </section>
 
+        {/* QUICK FILL: REPEAT SHOW CHIPS + CLONE SETUP */}
+        {!editingLog && recentShowChips.length > 0 && (
+          <section
+            aria-label="Quick fill recent shows"
+            data-testid="quick-fill-section"
+            className="fl-card p-3.5 sm:p-4 space-y-2.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1.5">
+                <Zap
+                  className="w-3.5 h-3.5 text-[#5F6E00] dark:text-[#E5F73B] shrink-0"
+                  aria-hidden="true"
+                />
+                <span className="text-[11px] uppercase tracking-wider font-semibold text-zinc-500 dark:text-zinc-400">
+                  Quick Fill
+                </span>
+              </div>
+
+              {cloneSetupSource && (
+                <button
+                  type="button"
+                  onClick={handleCloneSetup}
+                  data-testid="clone-setup-button"
+                  className="h-8 px-3 rounded-full fl-nested hover:border-zinc-400 dark:hover:border-[#E5F73B]/60 text-[11px] sm:text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-[#E5F73B] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <CopyPlus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {cloneSetupSource.isYesterday
+                      ? "Clone Yesterday's Setup"
+                      : 'Clone Last Setup'}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            <div
+              ref={chipsStripRef}
+              data-no-swipe="true"
+              data-testid="quick-fill-chips-strip"
+              onTouchStart={(e) => e.stopPropagation()}
+              onTouchMove={(e) => e.stopPropagation()}
+              className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5"
+            >
+              {recentShowChips.map((chip) => {
+                const isSelected =
+                  brand.trim().toLowerCase() === chip.brand.toLowerCase() &&
+                  show.trim().toLowerCase() === chip.show.toLowerCase();
+
+                return (
+                  <button
+                    key={chip.key}
+                    type="button"
+                    onClick={() => handleSelectQuickFillChip(chip)}
+                    aria-pressed={isSelected}
+                    className={`h-10 px-3.5 rounded-full text-xs font-semibold border inline-flex items-center gap-2 shrink-0 whitespace-nowrap transition-all duration-150 cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#E5F73B] text-[#09090B] border-[#E5F73B] shadow-xs'
+                        : 'fl-nested text-zinc-800 dark:text-zinc-200 hover:border-zinc-400 dark:hover:border-[#E5F73B]/55 hover:text-zinc-950 dark:hover:text-white'
+                    }`}
+                  >
+                    <span className="max-w-[200px] truncate">
+                      {chip.brand} · {chip.show}
+                    </span>
+                    {chip.nextEp && (
+                      <span
+                        className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold tabular-nums shrink-0 ${
+                          isSelected
+                            ? 'bg-[#09090B]/12 text-[#09090B]'
+                            : 'bg-zinc-200/80 dark:bg-white/[0.08] text-[#5F6E00] dark:text-[#E5F73B]'
+                        }`}
+                      >
+                        → {chip.nextEp}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         {/* 2. BRAND / PLATFORM + 3. SHOW */}
         <section className="fl-card p-4 sm:p-5 space-y-5">
           {/* Brand Pills */}
@@ -344,8 +512,8 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
             </div>
 
             <div data-no-swipe="true" className="flex flex-wrap items-center gap-2">
-              {brands.map((b) => {
-                const selected = brand === b;
+              {displayBrands.map((b) => {
+                const selected = brand.toLowerCase() === b.toLowerCase();
                 return (
                   <button
                     key={b}
@@ -451,9 +619,11 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
               }}
               placeholder="e.g., Rahasya Nagar, Mahabharat AI..."
               autoComplete="off"
-              className={`w-full h-12 px-4 rounded-[18px] fl-nested text-[16px] sm:text-sm font-semibold text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none transition-colors ${
+              className={`w-full h-12 px-4 rounded-[18px] fl-nested text-[16px] sm:text-sm font-semibold text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none transition-all duration-200 ${
                 errors.show
                   ? 'border-red-500 focus:border-red-500'
+                  : quickFillFlash
+                  ? 'border-[#5F6E00] dark:border-[#E5F73B] ring-2 ring-[#5F6E00]/35 dark:ring-[#E5F73B]/45'
                   : 'focus:border-zinc-900 dark:focus:border-[#E5F73B]'
               }`}
             />
@@ -527,7 +697,11 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
                     value={row.episodeNo}
                     onChange={(e) => updateEpisodeRow(row.id, { episodeNo: e.target.value })}
                     placeholder={index === 0 ? 'Ep 14' : 'Ep 15'}
-                    className="w-full h-11 px-2.5 sm:px-3.5 rounded-[14px] fl-nested font-mono text-[16px] sm:text-sm font-semibold text-zinc-950 dark:text-white placeholder:font-sans placeholder:font-normal placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#E5F73B]"
+                    className={`w-full h-11 px-2.5 sm:px-3.5 rounded-[14px] fl-nested font-mono text-[16px] sm:text-sm font-semibold text-zinc-950 dark:text-white placeholder:font-sans placeholder:font-normal placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none transition-all duration-200 ${
+                      index === 0 && quickFillFlash
+                        ? 'border-[#5F6E00] dark:border-[#E5F73B] ring-2 ring-[#5F6E00]/35 dark:ring-[#E5F73B]/45'
+                        : 'focus:border-zinc-900 dark:focus:border-[#E5F73B]'
+                    }`}
                   />
                 </div>
 
@@ -541,6 +715,7 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
                       MIN
                     </label>
                     <input
+                      ref={index === 0 ? firstMinInputRef : undefined}
                       id={`ep-min-${row.id}`}
                       type="number"
                       min={0}

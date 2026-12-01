@@ -34,6 +34,8 @@ import {
   formatReminderTime12h,
   resolveInitialTabFromSearch,
 } from './utils/reminderLogic';
+import { getYesterdayIstIso } from './utils/episodeUtils';
+import { shiftIsoDays } from './utils/metrics';
 import { useDynamicBrandFavicon } from './components/BrandLogo';
 import { AppSplashLoader } from './components/AppSplashLoader';
 import { IntroSlides } from './components/IntroSlides';
@@ -147,10 +149,92 @@ export default function App() {
   const [viewingLanding, setViewingLanding] = useState(false);
   const [viewingIntroOverlay, setViewingIntroOverlay] = useState(false);
 
+  const isDevPreviewDemo = useMemo(() => {
+    if (!import.meta.env.DEV || typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('previewDemo') === '1';
+  }, []);
+
+  const devPreviewLogs = useMemo<WorkLog[]>(() => {
+    if (!isDevPreviewDemo) return [];
+    const yestIst = getYesterdayIstIso();
+    const twoDaysAgo = shiftIsoDays(todayIso, -2);
+    const fourDaysAgo = shiftIsoDays(todayIso, -4);
+    const sixDaysAgo = shiftIsoDays(todayIso, -6);
+    const now = Date.now();
+    return [
+      {
+        id: 'demo-1',
+        date: yestIst,
+        brand: 'KukuFM',
+        show: 'Rahasya Nagar',
+        episodes: [
+          { id: 'd-ep-1', episodeNo: 'Ep 13', durationMin: 4, durationSec: 20, durationSeconds: 260 },
+          { id: 'd-ep-2', episodeNo: 'Ep 14', durationMin: 5, durationSec: 15, durationSeconds: 315 },
+        ],
+        totalDurationSeconds: 575,
+        creations: 'Ep 13 noir intro, Ep 14 alley chase, Detective dialogue lip-sync, Cliffhanger shot',
+        corrections: 'Audio sync pass, Rain overlay tweak',
+        extraCorrections: 'Client intro re-render',
+        description: 'Delivered overnight batch.',
+        createdAt: now - 86_400_000,
+        updatedAt: now - 86_400_000,
+      },
+      {
+        id: 'demo-2',
+        date: twoDaysAgo,
+        brand: 'Story TV',
+        show: 'Mahabharat AI',
+        episodes: [
+          { id: 'd-ep-3', episodeNo: 'Episode 09', durationMin: 6, durationSec: 10, durationSeconds: 370 },
+        ],
+        totalDurationSeconds: 370,
+        creations: '5',
+        corrections: 'Armor lighting fix',
+        extraCorrections: '',
+        description: 'Clean first-pass render.',
+        createdAt: now - 172_800_000,
+        updatedAt: now - 172_800_000,
+      },
+      {
+        id: 'demo-3',
+        date: fourDaysAgo,
+        brand: 'Pocket FM',
+        show: 'Shadow Blade',
+        episodes: [
+          { id: 'd-ep-4', episodeNo: 'EP-7', durationMin: 3, durationSec: 45, durationSeconds: 225 },
+        ],
+        totalDurationSeconds: 225,
+        creations: '',
+        corrections: '',
+        extraCorrections: '',
+        description: 'Zero-revision clean episode.',
+        createdAt: now - 345_600_000,
+        updatedAt: now - 345_600_000,
+      },
+      {
+        id: 'demo-4',
+        date: sixDaysAgo,
+        brand: 'YouTube',
+        show: 'Mythic Shorts',
+        episodes: [
+          { id: 'd-ep-5', episodeNo: '#12', durationMin: 2, durationSec: 30, durationSeconds: 150 },
+        ],
+        totalDurationSeconds: 150,
+        creations: 'Opening hook, Mid sequence, CTA outro',
+        corrections: 'Subtitle timing',
+        extraCorrections: 'Thumbnail frame swap, Aspect crop',
+        description: 'Short-form cut.',
+        createdAt: now - 518_400_000,
+        updatedAt: now - 518_400_000,
+      },
+    ];
+  }, [isDevPreviewDemo, todayIso]);
+
   const [theme, setTheme] = useState<ThemeMode>(() => readStoredTheme());
-  const [logs, setLogs] = useState<WorkLog[]>([]);
+  const [logs, setLogs] = useState<WorkLog[]>(() => devPreviewLogs);
   const [settings, setSettings] = useState<UserProfileSettings>(() => ({
     ...DEFAULT_SETTINGS,
+    displayName: isDevPreviewDemo ? 'Nihal' : DEFAULT_SETTINGS.displayName,
     theme: readStoredTheme(),
   }));
   const [dataLoading, setDataLoading] = useState(false);
@@ -246,6 +330,11 @@ export default function App() {
 
   // Subscribe to real-time Firestore collections whenever an authenticated user is present
   useEffect(() => {
+    if (isDevPreviewDemo) {
+      setLogs(devPreviewLogs);
+      setDataLoading(false);
+      return;
+    }
     if (!user) {
       setLogs([]);
       setSettings((prev) => ({
@@ -307,7 +396,7 @@ export default function App() {
       unsubLogs();
       unsubSettings();
     };
-  }, [user]);
+  }, [user, isDevPreviewDemo, devPreviewLogs]);
 
   const monthlySummary = useMemo(
     () =>
@@ -697,7 +786,7 @@ export default function App() {
   };
 
   // While Firebase Auth resolves initial session, display the Episode-Scroll Splash Loader
-  if (authLoading) {
+  if (authLoading && !isDevPreviewDemo) {
     return (
       <AppSplashLoader
         key="auth-boot"
@@ -708,6 +797,8 @@ export default function App() {
     );
   }
 
+  const effectiveUser = user ?? (isDevPreviewDemo ? { uid: 'dev-preview', email: 'creator@framelog.app', photoURL: '' } : null);
+
   return (
     <>
       {showSplash && (
@@ -717,7 +808,7 @@ export default function App() {
         />
       )}
 
-      {!user ? (
+      {!effectiveUser ? (
         publicScreen === 'intro' ? (
           <IntroSlides
             theme={theme}
@@ -764,7 +855,7 @@ export default function App() {
             monthlySummary={monthlySummary}
             monthLabel={monthLabel}
             displayName={settings.displayName}
-            photoURL={user.photoURL || settings.photoURL}
+            photoURL={effectiveUser.photoURL || settings.photoURL}
             theme={theme}
             dailyStreak={dailyStreak}
             swipeDisabled={profileOpen || exportModal.open || Boolean(pendingDeleteLog)}
@@ -882,8 +973,8 @@ export default function App() {
           <ProfileSettingsDrawer
             isOpen={profileOpen}
             settings={settings}
-            userEmail={user.email ?? undefined}
-            userPhotoURL={user.photoURL ?? undefined}
+            userEmail={effectiveUser.email ?? undefined}
+            userPhotoURL={effectiveUser.photoURL ?? undefined}
             logs={logs}
             focusSection={profileFocusSection}
             onClose={() => {

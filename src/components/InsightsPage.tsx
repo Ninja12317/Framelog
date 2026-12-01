@@ -48,6 +48,7 @@ import {
 } from '../utils/metrics';
 import { BrandLogo } from './BrandLogo';
 import { SparkAccent } from './BrandIcons';
+import { EfficiencyAnalyticsCard } from './EfficiencyAnalyticsCard';
 
 interface InsightsPageProps {
   logs: WorkLog[];
@@ -796,7 +797,10 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
             />
           </div>
 
-          {/* 4. TOP SHOWS LEADERBOARD */}
+          {/* 4. FIRST-PASS EFFICIENCY & REWORK RATIO */}
+          <EfficiencyAnalyticsCard logs={periodLogs} />
+
+          {/* 5. TOP SHOWS LEADERBOARD */}
           <section className="fl-card p-5 sm:p-6">
             <div className="flex items-center justify-between gap-3 mb-4">
               <div className="flex items-center gap-2">
