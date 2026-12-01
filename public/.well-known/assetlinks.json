@@ -1,12 +1,8 @@
-[
-  {
-    "relation": ["delegate_permission/common.handle_all_urls"],
-    "target": {
-      "namespace": "android_app",
-      "package_name": "REPLACE_WITH_YOUR_ANDROID_PACKAGE_NAME",
-      "sha256_cert_fingerprints": [
-        "REPLACE_WITH_YOUR_PWABUILDER_SHA256_FINGERPRINT"
-      ]
-    }
-  }
-]
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.vercel.framelogn.twa",
+        "sha256_cert_fingerprints": ["83:B2:2C:31:2A:4E:42:0E:7C:80:6A:AE:EE:99:74:A3:D7:9F:56:9F:C9:34:6C:2C:DB:EB:2D:EE:50:D6:B4:18"]
+      }
+    }]
