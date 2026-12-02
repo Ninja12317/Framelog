@@ -28,6 +28,7 @@ import {
   normalizeEpisodes,
   toLocalIsoDate,
 } from '../utils/metrics';
+import { normalizeBillingRateConfig } from '../utils/earningsUtils';
 
 export function generateUid(prefix = 'fl'): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -152,6 +153,9 @@ export function normalizeSettingsDoc(
         ? raw.funNudgesEnabled
         : DEFAULT_SETTINGS.funNudgesEnabled,
     funNudgeCount: raw?.funNudgeCount === 5 ? 5 : 4,
+    ...(raw?.billingRateConfig
+      ? { billingRateConfig: normalizeBillingRateConfig(raw.billingRateConfig) }
+      : {}),
     updatedAt: typeof raw?.updatedAt === 'number' ? raw.updatedAt : Date.now(),
   };
 }

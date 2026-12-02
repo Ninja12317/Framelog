@@ -5,8 +5,8 @@ import {
   Calendar,
   Check,
   Clock,
-  CopyPlus,
   Plus,
+  SlidersHorizontal,
   Trash2,
   X,
   Zap,
@@ -38,8 +38,19 @@ import {
 } from '../utils/episodeUtils';
 import { generateUid } from '../services/firestoreService';
 import { formatSavedDelta } from '../utils/motionPhysics';
+import {
+  adjustDurationByDelta,
+  type ParsedWorkLogResult,
+} from '../utils/quickTextParser';
+import type { ParsedVideoClipResult } from '../utils/videoMetadataReader';
 import { useMotionPreference } from '../hooks/useMotionPreference';
 import { SparkAccent } from './BrandIcons';
+import { FastInputSheet } from './FastInputSheet';
+
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
 
 interface LogWorkViewProps {
   logs: WorkLog[];
@@ -51,6 +62,7 @@ interface LogWorkViewProps {
   onSubmit: (draft: WorkLogDraft, editingId: string | null) => Promise<boolean>;
   onCancel: () => void;
   onCelebrationDone?: () => void;
+  onNotify?: (message: string, action?: ToastAction) => void;
 }
 
 interface EpisodeRowState {
@@ -79,6 +91,7 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
   onSubmit,
   onCancel,
   onCelebrationDone,
+  onNotify,
 }) => {
   const { isReducedMotion, triggerHaptic } = useMotionPreference();
   const yesterdayIso = useMemo(() => shiftIsoDays(todayIso, -1), [todayIso]);
@@ -112,10 +125,12 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
   const [celebrating, setCelebrating] = useState(false);
   const [savedDeltaText, setSavedDeltaText] = useState('');
   const [celebrationKey, setCelebrationKey] = useState(0);
+  const [fastInputOpen, setFastInputOpen] = useState(false);
+  const [tapPadOpen, setTapPadOpen] = useState(false);
+  const [activeEpisodeIdx, setActiveEpisodeIdx] = useState(0);
 
   const dateInputRef = useRef<HTMLInputElement>(null);
   const firstMinInputRef = useRef<HTMLInputElement | null>(null);
-  const chipsStripRef = useRef<HTMLDivElement | null>(null);
   const flashTimerRef = useRef<number | null>(null);
   const celebrationTimerRef = useRef<number | null>(null);
 
@@ -243,28 +258,171 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
     setShow(cloneSetupSource.sourceLog.show.trim());
     setShowDropdownOpen(false);
     setEpisodeRows([makeEmptyRow(cloneSetupSource.nextEp)]);
+    setActiveEpisodeIdx(0);
     setCreations('');
     setCorrections('');
     setExtraCorrections('');
     setDescription('');
     setErrors({});
     triggerQuickFillFeedback();
-    chipsStripRef.current?.scrollTo({ left: 0, behavior: 'smooth' });
     window.requestAnimationFrame(() => {
       firstMinInputRef.current?.focus();
       firstMinInputRef.current?.select();
     });
   };
 
+  const handleApplyVideoClips = (clips: ParsedVideoClipResult[]) => {
+    if (clips.length === 0) return;
+    const firstHintBrand = clips.find((c) => c.matchedBrand)?.matchedBrand;
+    const firstHintShow = clips.find((c) => c.matchedShow)?.matchedShow;
+    if (firstHintBrand) setBrand(resolveBrandCasing(firstHintBrand));
+    if (firstHintShow) setShow(firstHintShow);
+
+    setEpisodeRows(
+      clips.map((clip) => ({
+        id: generateUid('ep'),
+        episodeNo: clip.episodeNo,
+        durationMin: String(clip.durationMin),
+        durationSec: String(clip.durationSec),
+      }))
+    );
+    setActiveEpisodeIdx(0);
+    setErrors({});
+    triggerQuickFillFeedback();
+    onNotify?.(
+      `Filled ${clips.length} ${clips.length === 1 ? 'episode' : 'episodes'} from local video.`
+    );
+  };
+
+  const handleApplyParsedText = (
+    parsed: ParsedWorkLogResult,
+    source: 'clipboard' | 'paste' | 'voice'
+  ) => {
+    // Capture previous form snapshot for 1-tap Undo
+    const prevSnapshot = {
+      date,
+      brand,
+      show,
+      episodeRows: episodeRows.map((r) => ({ ...r })),
+      creations,
+      corrections,
+      extraCorrections,
+      description,
+    };
+
+    if (parsed.dateExplicit && parsed.date) {
+      setDate(parsed.date);
+    }
+    if (parsed.brand) {
+      setBrand(resolveBrandCasing(parsed.brand));
+    }
+    if (parsed.show) {
+      setShow(parsed.show);
+    }
+    if (parsed.episodes.length > 0) {
+      setEpisodeRows(
+        parsed.episodes.map((ep) => ({
+          id: generateUid('ep'),
+          episodeNo: ep.episodeNo,
+          durationMin: String(ep.durationMin),
+          durationSec: String(ep.durationSec),
+        }))
+      );
+      setActiveEpisodeIdx(0);
+    }
+    if (parsed.creations !== undefined) setCreations(parsed.creations);
+    if (parsed.corrections !== undefined) setCorrections(parsed.corrections);
+    if (parsed.extraCorrections !== undefined) setExtraCorrections(parsed.extraCorrections);
+    if (parsed.description !== undefined) setDescription(parsed.description);
+
+    setErrors({});
+    triggerQuickFillFeedback();
+
+    const restorePrevious = () => {
+      setDate(prevSnapshot.date);
+      setBrand(prevSnapshot.brand);
+      setShow(prevSnapshot.show);
+      setEpisodeRows(prevSnapshot.episodeRows);
+      setCreations(prevSnapshot.creations);
+      setCorrections(prevSnapshot.corrections);
+      setExtraCorrections(prevSnapshot.extraCorrections);
+      setDescription(prevSnapshot.description);
+    };
+
+    if (source === 'clipboard') {
+      onNotify?.('Auto-filled from clipboard', {
+        label: 'Undo',
+        onClick: restorePrevious,
+      });
+    } else if (source === 'voice') {
+      onNotify?.('Filled from voice log', {
+        label: 'Undo',
+        onClick: restorePrevious,
+      });
+    } else {
+      onNotify?.('Parsed & applied text', {
+        label: 'Undo',
+        onClick: restorePrevious,
+      });
+    }
+  };
+
+  const safeActiveIdx = Math.min(activeEpisodeIdx, Math.max(0, episodeRows.length - 1));
+
+  const applyTapPadDurationPreset = (mins: number, secs: number) => {
+    setEpisodeRows((prev) => {
+      const idx = Math.min(activeEpisodeIdx, Math.max(0, prev.length - 1));
+      if (!prev[idx]) return prev;
+      return prev.map((row, i) =>
+        i === idx
+          ? { ...row, durationMin: String(mins), durationSec: String(secs) }
+          : row
+      );
+    });
+    setErrors((prev) => ({ ...prev, episodes: undefined }));
+    triggerHaptic(8);
+  };
+
+  const applyTapPadDelta = (deltaSeconds: number) => {
+    setEpisodeRows((prev) => {
+      const idx = Math.min(activeEpisodeIdx, Math.max(0, prev.length - 1));
+      const target = prev[idx];
+      if (!target) return prev;
+      const curMin = target.durationMin === '' ? 0 : Number.parseInt(target.durationMin, 10) || 0;
+      const curSec = target.durationSec === '' ? 0 : Number.parseInt(target.durationSec, 10) || 0;
+      const next = adjustDurationByDelta(curMin, curSec, deltaSeconds);
+      return prev.map((row, i) =>
+        i === idx
+          ? {
+              ...row,
+              durationMin: String(next.durationMin),
+              durationSec: String(next.durationSec),
+            }
+          : row
+      );
+    });
+    setErrors((prev) => ({ ...prev, episodes: undefined }));
+    triggerHaptic(8);
+  };
+
   const handleAddEpisodeRow = () => {
     const lastRow = episodeRows[episodeRows.length - 1];
     const nextSuggestion = lastRow ? incrementEpisodeLabel(lastRow.episodeNo) : '';
-    setEpisodeRows((prev) => [...prev, makeEmptyRow(nextSuggestion)]);
+    setEpisodeRows((prev) => {
+      const next = [...prev, makeEmptyRow(nextSuggestion)];
+      setActiveEpisodeIdx(next.length - 1);
+      return next;
+    });
     setErrors((prev) => ({ ...prev, episodes: undefined }));
   };
 
   const handleRemoveEpisodeRow = (id: string) => {
-    setEpisodeRows((prev) => (prev.length > 1 ? prev.filter((r) => r.id !== id) : prev));
+    setEpisodeRows((prev) => {
+      if (prev.length <= 1) return prev;
+      const next = prev.filter((r) => r.id !== id);
+      setActiveEpisodeIdx((idx) => Math.min(idx, next.length - 1));
+      return next;
+    });
   };
 
   const updateEpisodeRow = (id: string, patch: Partial<EpisodeRowState>) => {
@@ -349,14 +507,28 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
       {/* Header (hidden when rendered inside native Edit Log BottomSheet) */}
       {!inSheet ? (
         <header>
-          <button
-            type="button"
-            onClick={onCancel}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-500 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white transition-colors mb-3 cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-            <span>Back to Dashboard</span>
-          </button>
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <button
+              type="button"
+              onClick={onCancel}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-500 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+              <span>Back to Dashboard</span>
+            </button>
+
+            {!editingLog && (
+              <button
+                type="button"
+                data-testid="fast-input-button"
+                onClick={() => setFastInputOpen(true)}
+                className="h-9 px-3.5 rounded-full fl-nested hover:border-zinc-400 dark:hover:border-[#E5F73B]/65 inline-flex items-center gap-1.5 text-xs font-bold text-zinc-900 dark:text-zinc-100 hover:text-zinc-950 dark:hover:text-[#E5F73B] transition-colors cursor-pointer shrink-0"
+              >
+                <Zap className="w-3.5 h-3.5 text-[#5F6E00] dark:text-[#E5F73B]" aria-hidden="true" />
+                <span>Fast Input</span>
+              </button>
+            )}
+          </div>
 
           <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-zinc-950 dark:text-white leading-tight">
             {editingLog ? 'Edit Your ' : 'Log Your '}
@@ -469,87 +641,6 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
             </p>
           )}
         </section>
-
-        {/* QUICK FILL: REPEAT SHOW CHIPS + CLONE SETUP */}
-        {!editingLog && recentShowChips.length > 0 && (
-          <section
-            aria-label="Quick fill recent shows"
-            data-testid="quick-fill-section"
-            className="fl-card p-3.5 sm:p-4 space-y-2.5"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex items-center gap-1.5">
-                <Zap
-                  className="w-3.5 h-3.5 text-[#5F6E00] dark:text-[#E5F73B] shrink-0"
-                  aria-hidden="true"
-                />
-                <span className="text-[11px] uppercase tracking-wider font-semibold text-zinc-500 dark:text-zinc-400">
-                  Quick Fill
-                </span>
-              </div>
-
-              {cloneSetupSource && (
-                <button
-                  type="button"
-                  onClick={handleCloneSetup}
-                  data-testid="clone-setup-button"
-                  className="h-8 px-3 rounded-full fl-nested hover:border-zinc-400 dark:hover:border-[#E5F73B]/60 text-[11px] sm:text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-[#E5F73B] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <CopyPlus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>
-                    {cloneSetupSource.isYesterday
-                      ? "Clone Yesterday's Setup"
-                      : 'Clone Last Setup'}
-                  </span>
-                </button>
-              )}
-            </div>
-
-            <div
-              ref={chipsStripRef}
-              data-no-swipe="true"
-              data-testid="quick-fill-chips-strip"
-              onTouchStart={(e) => e.stopPropagation()}
-              onTouchMove={(e) => e.stopPropagation()}
-              className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5"
-            >
-              {recentShowChips.map((chip) => {
-                const isSelected =
-                  brand.trim().toLowerCase() === chip.brand.toLowerCase() &&
-                  show.trim().toLowerCase() === chip.show.toLowerCase();
-
-                return (
-                  <button
-                    key={chip.key}
-                    type="button"
-                    onClick={() => handleSelectQuickFillChip(chip)}
-                    aria-pressed={isSelected}
-                    className={`h-10 px-3.5 rounded-full text-xs font-semibold border inline-flex items-center gap-2 shrink-0 whitespace-nowrap transition-all duration-150 cursor-pointer ${
-                      isSelected
-                        ? 'bg-[#E5F73B] text-[#09090B] border-[#E5F73B] shadow-xs'
-                        : 'fl-nested text-zinc-800 dark:text-zinc-200 hover:border-zinc-400 dark:hover:border-[#E5F73B]/55 hover:text-zinc-950 dark:hover:text-white'
-                    }`}
-                  >
-                    <span className="max-w-[200px] truncate">
-                      {chip.brand} · {chip.show}
-                    </span>
-                    {chip.nextEp && (
-                      <span
-                        className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold tabular-nums shrink-0 ${
-                          isSelected
-                            ? 'bg-[#09090B]/12 text-[#09090B]'
-                            : 'bg-zinc-200/80 dark:bg-white/[0.08] text-[#5F6E00] dark:text-[#E5F73B]'
-                        }`}
-                      >
-                        → {chip.nextEp}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-        )}
 
         {/* 2. BRAND / PLATFORM + 3. SHOW */}
         <section className="fl-card p-4 sm:p-5 space-y-5">
@@ -717,10 +808,27 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
         {/* 4. EPISODE NO. & DURATION (MULTI-EPISODE DYNAMIC BUILDER) */}
         <section className="fl-card p-3.5 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
-            <div>
-              <h2 className="text-[11px] uppercase tracking-wider font-semibold text-zinc-500 dark:text-zinc-400">
-                Episodes &amp; Durations
-              </h2>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h2 className="text-[11px] uppercase tracking-wider font-semibold text-zinc-500 dark:text-zinc-400">
+                  Episodes &amp; Durations
+                </h2>
+                <button
+                  type="button"
+                  data-testid="tap-pad-toggle"
+                  aria-expanded={tapPadOpen}
+                  aria-label="Toggle Tap Pad quick duration controls"
+                  onClick={() => setTapPadOpen((v) => !v)}
+                  className={`h-6 px-2.5 rounded-full text-[10px] font-bold border inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                    tapPadOpen
+                      ? 'bg-[#E5F73B] text-[#09090B] border-[#E5F73B]'
+                      : 'fl-nested text-zinc-600 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-[#E5F73B]/60'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3 h-3" aria-hidden="true" />
+                  <span>Tap Pad</span>
+                </button>
+              </div>
               <p className="text-[11px] text-zinc-500 dark:text-zinc-500 mt-0.5">
                 Log 1 episode or stack multiple episodes with separate MIN : SEC durations
               </p>
@@ -732,10 +840,112 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
             )}
           </div>
 
+          {/* HIDDEN CONTEXTUAL TAP PAD (OFF BY DEFAULT) */}
+          {tapPadOpen && (
+            <div
+              data-testid="tap-pad-strip"
+              className="rounded-[18px] fl-nested p-3 space-y-2.5 animate-panel-enter"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[10px] uppercase tracking-wider font-bold text-zinc-500 dark:text-zinc-400">
+                  Ep {safeActiveIdx + 1} Duration
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    { label: '1:30', m: 1, s: 30 },
+                    { label: '2:00', m: 2, s: 0 },
+                    { label: '2:30', m: 2, s: 30 },
+                    { label: '3:00', m: 3, s: 0 },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => applyTapPadDurationPreset(preset.m, preset.s)}
+                      className="h-7 px-2.5 rounded-full bg-white dark:bg-[#141418] border border-zinc-200 dark:border-white/10 hover:border-zinc-900 dark:hover:border-[#E5F73B] font-mono text-[11px] font-bold text-zinc-900 dark:text-white transition-colors cursor-pointer"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => applyTapPadDelta(-10)}
+                    className="h-7 px-2.5 rounded-full bg-[#111114] dark:bg-white/[0.08] text-white font-mono text-[11px] font-bold hover:bg-zinc-800 dark:hover:bg-white/[0.14] transition-colors cursor-pointer"
+                  >
+                    -10s
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyTapPadDelta(10)}
+                    className="h-7 px-2.5 rounded-full bg-[#E5F73B] text-[#09090B] font-mono text-[11px] font-extrabold hover:bg-[#D8EB2B] transition-colors cursor-pointer"
+                  >
+                    +10s
+                  </button>
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-zinc-200/80 dark:border-white/[0.07] flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-1.5">
+                  <span className="text-[10px] uppercase tracking-wider font-bold text-emerald-700 dark:text-emerald-300">
+                    Creations
+                  </span>
+                  {(['0', '1', '2'] as const).map((val) => {
+                    const active = (val === '0' && creations.trim() === '') || creations.trim() === val;
+                    return (
+                      <button
+                        key={`cr-${val}`}
+                        type="button"
+                        aria-label={`Set creations to ${val}`}
+                        onClick={() => {
+                          setCreations(val === '0' ? '' : val);
+                          triggerHaptic(8);
+                        }}
+                        className={`w-7 h-7 rounded-full font-mono text-[11px] font-bold border transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#E5F73B] text-[#09090B] border-[#E5F73B]'
+                            : 'bg-white dark:bg-[#141418] text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-white/10'
+                        }`}
+                      >
+                        {val}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="inline-flex items-center gap-1.5">
+                  <span className="text-[10px] uppercase tracking-wider font-bold text-amber-700 dark:text-amber-300">
+                    Corrections
+                  </span>
+                  {(['0', '1', '2'] as const).map((val) => {
+                    const active = (val === '0' && corrections.trim() === '') || corrections.trim() === val;
+                    return (
+                      <button
+                        key={`co-${val}`}
+                        type="button"
+                        aria-label={`Set corrections to ${val}`}
+                        onClick={() => {
+                          setCorrections(val === '0' ? '' : val);
+                          triggerHaptic(8);
+                        }}
+                        className={`w-7 h-7 rounded-full font-mono text-[11px] font-bold border transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#E5F73B] text-[#09090B] border-[#E5F73B]'
+                            : 'bg-white dark:bg-[#141418] text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-white/10'
+                        }`}
+                      >
+                        {val}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
           <div data-testid="episode-builder-rows" data-no-swipe="true" className="space-y-2.5">
             {episodeRows.map((row, index) => (
               <div
                 key={row.id}
+                onFocus={() => setActiveEpisodeIdx(index)}
                 className="p-2.5 sm:p-3.5 rounded-[18px] bg-zinc-50 dark:bg-white/[0.025] border border-zinc-200/80 dark:border-white/[0.07] flex items-end gap-1.5 sm:gap-2.5 min-w-0"
               >
                 {/* Episode No. */}
@@ -1048,6 +1258,23 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
           </button>
         </div>
       </form>
+
+      {/* Fast Input Draggable Bottom Sheet */}
+      {!editingLog && !inSheet && (
+        <FastInputSheet
+          isOpen={fastInputOpen}
+          onClose={() => setFastInputOpen(false)}
+          logs={logs}
+          brands={brands}
+          todayIso={todayIso}
+          recentShowChips={recentShowChips}
+          cloneSetupSource={cloneSetupSource}
+          onSelectQuickFillChip={handleSelectQuickFillChip}
+          onCloneSetup={handleCloneSetup}
+          onApplyVideoClips={handleApplyVideoClips}
+          onApplyParsedText={handleApplyParsedText}
+        />
+      )}
     </div>
   );
 };

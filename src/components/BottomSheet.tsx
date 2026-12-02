@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useId, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { useMotionPreference } from '../hooks/useMotionPreference';
 import { computeSheetDragY, shouldDismissSheet } from '../utils/motionPhysics';
@@ -254,7 +255,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     }
   };
 
-  return (
+  const sheetNode = (
     <div
       ref={backdropRef}
       role="dialog"
@@ -270,7 +271,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
           onClose();
         }
       }}
-      className={`fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/68 backdrop-blur-[3px] md:p-4 ${
+      className={`fixed inset-0 z-[55] flex items-end md:items-center justify-center bg-black/68 backdrop-blur-[3px] md:p-4 ${
         isReducedMotion ? '' : 'animate-sheet-backdrop'
       }`}
     >
@@ -284,7 +285,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         onPointerMove={moveDrag}
         onPointerUp={finishDrag}
         onPointerCancel={finishDrag}
-        className={`w-full ${maxWidthClass} max-h-[88dvh] md:max-h-[86dvh] rounded-t-3xl md:rounded-[28px] bg-white dark:bg-[#141418] border-t md:border border-zinc-200/95 dark:border-white/[0.1] shadow-[0_-18px_50px_rgba(0,0,0,0.28)] md:shadow-2xl flex flex-col overflow-hidden text-zinc-950 dark:text-white ${
+        className={`isolate w-full ${maxWidthClass} max-h-[88dvh] md:max-h-[86dvh] rounded-t-3xl md:rounded-[28px] bg-white dark:bg-[#141418] border-t md:border border-zinc-200/95 dark:border-white/[0.1] shadow-[0_-18px_50px_rgba(0,0,0,0.28)] md:shadow-2xl flex flex-col overflow-hidden text-zinc-950 dark:text-white ${
           isReducedMotion
             ? ''
             : 'animate-sheet-slide-up md:animate-sheet-modal-in'
@@ -342,4 +343,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       </div>
     </div>
   );
+
+  if (typeof document === 'undefined') return sheetNode;
+  return createPortal(sheetNode, document.body);
 };

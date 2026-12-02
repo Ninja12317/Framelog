@@ -61,27 +61,47 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
   );
 };
 
+export interface ToastBannerAction {
+  label: string;
+  onClick: () => void;
+}
+
 interface ToastBannerProps {
   message: string | null;
+  action?: ToastBannerAction;
   onDismiss: () => void;
 }
 
-export const ToastBanner: React.FC<ToastBannerProps> = ({ message, onDismiss }) => {
+export const ToastBanner: React.FC<ToastBannerProps> = ({ message, action, onDismiss }) => {
   if (!message) return null;
 
   return (
     <div
       role="status"
       aria-live="polite"
-      className="animate-panel-enter fixed top-4 left-1/2 -translate-x-1/2 lg:top-auto lg:left-auto lg:translate-x-0 lg:bottom-6 lg:right-6 z-[60] w-[calc(100%-32px)] max-w-sm flex items-center gap-2.5 rounded-full bg-[#111114] dark:bg-[#1E1E24] text-white border border-[#E5F73B]/40 px-4 py-3 shadow-2xl"
+      data-testid="toast-banner"
+      className="animate-panel-enter fixed bottom-[92px] lg:bottom-6 left-1/2 -translate-x-1/2 lg:left-auto lg:translate-x-0 lg:right-6 z-[60] w-[calc(100%-32px)] max-w-sm flex items-center gap-2.5 rounded-full bg-[#111114] dark:bg-[#1E1E24] text-white border border-[#E5F73B]/40 px-4 py-2.5 shadow-2xl"
     >
       <CheckCircle2 className="w-4 h-4 text-[#E5F73B] shrink-0" aria-hidden="true" />
-      <span className="text-sm font-medium">{message}</span>
+      <span className="text-sm font-medium flex-1 min-w-0 truncate">{message}</span>
+      {action && (
+        <button
+          type="button"
+          onClick={() => {
+            action.onClick();
+            onDismiss();
+          }}
+          data-testid="toast-action-btn"
+          className="shrink-0 px-3 py-1 rounded-full bg-[#E5F73B] text-[#09090B] text-xs font-bold hover:brightness-95 active:scale-[0.97] transition-all cursor-pointer"
+        >
+          {action.label}
+        </button>
+      )}
       <button
         type="button"
         onClick={onDismiss}
         aria-label="Dismiss notification"
-        className="ml-1 text-zinc-400 hover:text-white cursor-pointer"
+        className="ml-0.5 text-zinc-400 hover:text-white cursor-pointer shrink-0"
       >
         <X className="w-4 h-4" />
       </button>

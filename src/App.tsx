@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_SETTINGS,
+  type BillingRateConfig,
   type ExportFormat,
   type NavTab,
   type ThemeMode,
@@ -37,6 +38,11 @@ import {
   resolveInitialTabFromSearch,
 } from './utils/reminderLogic';
 import { getYesterdayIstIso } from './utils/episodeUtils';
+import {
+  normalizeBillingRateConfig,
+  readStoredRateConfig,
+  saveStoredRateConfig,
+} from './utils/earningsUtils';
 import { useDynamicBrandFavicon } from './components/BrandLogo';
 import { AppSplashLoader } from './components/AppSplashLoader';
 import { IntroSlides } from './components/IntroSlides';
@@ -44,11 +50,11 @@ import { LandingPage } from './components/LandingPage';
 import { AuthPage } from './components/AuthPage';
 import { NavigationShell } from './components/NavigationShell';
 import { DashboardView } from './components/DashboardView';
-import { LogWorkView } from './components/LogWorkView';
+import { LogWorkView, type ToastAction } from './components/LogWorkView';
 import { HistoryView } from './components/HistoryView';
 import { InsightsPage } from './components/InsightsPage';
 import { TeamsComingSoonPage } from './components/TeamsComingSoonPage';
-import { ProfileSettingsDrawer } from './components/ProfileSettingsDrawer';
+import { ProfileTab, type ProfileSubView } from './components/ProfileTab';
 import { ExportModal } from './components/ExportModal';
 import { DeleteConfirmModal, ForegroundPushToast, ToastBanner } from './components/Modals';
 import { BottomSheet } from './components/BottomSheet';
@@ -261,27 +267,34 @@ export default function App() {
   const [whatsappPreview, setWhatsappPreview] = useState<WhatsAppPreviewPayload | null>(null);
   const [pendingDeleteLog, setPendingDeleteLog] = useState<WorkLog | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [profileFocusSection, setProfileFocusSection] = useState<'reminder' | null>(null);
+  const [profileInitialSubView, setProfileInitialSubView] = useState<ProfileSubView>(null);
+  const [rateConfig, setRateConfig] = useState<BillingRateConfig>(() => readStoredRateConfig());
   const [exportModal, setExportModal] = useState<{
     open: boolean;
     format: ExportFormat;
     brand: string;
   }>({ open: false, format: 'pdf', brand: 'All' });
 
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastState, setToastState] = useState<{
+    message: string;
+    action?: ToastAction;
+  } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
   const [foregroundPush, setForegroundPush] = useState<ForegroundPushMessage | null>(null);
   const pushToastTimerRef = useRef<number | null>(null);
 
-  const showToast = useCallback((message: string) => {
-    setToastMessage(message);
+  const showToast = useCallback((message: string, action?: ToastAction) => {
+    setToastState({ message, action });
     if (toastTimerRef.current) {
       window.clearTimeout(toastTimerRef.current);
     }
-    toastTimerRef.current = window.setTimeout(() => {
-      setToastMessage(null);
-    }, 3200);
+    toastTimerRef.current = window.setTimeout(
+      () => {
+        setToastState(null);
+      },
+      action ? 5500 : 3200
+    );
   }, []);
 
   const showForegroundPush = useCallback((payload: ForegroundPushMessage) => {
@@ -390,6 +403,11 @@ export default function App() {
       (loadedSettings) => {
         setSettings(loadedSettings);
         setTheme(loadedSettings.theme);
+        if (loadedSettings.billingRateConfig) {
+          const normalizedRates = normalizeBillingRateConfig(loadedSettings.billingRateConfig);
+          setRateConfig(normalizedRates);
+          saveStoredRateConfig(normalizedRates);
+        }
         settingsResolved = true;
         markResolved();
       },
@@ -537,12 +555,33 @@ export default function App() {
     if (patch.theme) {
       setTheme(patch.theme);
     }
-    if (!user) return;
+    if (!user) {
+      showToast('Profile & settings saved.');
+      return;
+    }
     try {
       await firestoreService.updateUserSettings(user.uid, patch);
       showToast('Profile & settings saved.');
     } catch {
       showToast('Could not save settings right now. Please try again.');
+    }
+  };
+
+  const handleSaveRateConfig = async (next: BillingRateConfig) => {
+    const normalized = normalizeBillingRateConfig(next);
+    setRateConfig(normalized);
+    saveStoredRateConfig(normalized);
+    setSettings((prev) => ({ ...prev, billingRateConfig: normalized }));
+
+    if (!user) {
+      showToast('Wallet pricing saved.');
+      return;
+    }
+    try {
+      await firestoreService.updateUserSettings(user.uid, { billingRateConfig: normalized });
+      showToast('Wallet pricing saved.');
+    } catch {
+      showToast('Saved locally. Will sync when online.');
     }
   };
 
@@ -708,6 +747,8 @@ export default function App() {
   };
 
   const handleSelectTab = (tab: NavTab) => {
+    setProfileOpen(false);
+    setProfileInitialSubView(null);
     setActiveTab(tab);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -940,12 +981,41 @@ export default function App() {
             onNextMonth={handleNextMonth}
             onToggleTheme={() => void handleToggleTheme()}
             onOpenProfile={() => {
-              setProfileFocusSection(null);
+              setProfileInitialSubView(null);
               setProfileOpen(true);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
           >
             {dataLoading ? (
               <WorkspaceLoadingSkeleton />
+            ) : profileOpen ? (
+              <ProfileTab
+                lastActiveTab={activeTab}
+                settings={settings}
+                rateConfig={rateConfig}
+                userEmail={effectiveUser.email ?? undefined}
+                userPhotoURL={effectiveUser.photoURL ?? undefined}
+                logs={logs}
+                initialSubView={profileInitialSubView}
+                onClearInitialSubView={() => setProfileInitialSubView(null)}
+                onBack={() => {
+                  setProfileOpen(false);
+                  setProfileInitialSubView(null);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                onSaveSettings={handleSaveSettings}
+                onSaveRateConfig={handleSaveRateConfig}
+                onTogglePushNotifications={handleTogglePushNotifications}
+                onUpdateReminder={handleUpdateReminder}
+                onUpdateFunNudges={handleUpdateFunNudges}
+                onToggleTheme={handleToggleTheme}
+                onOpenLandingPage={handleOpenLandingPage}
+                onReplayIntro={handleReplayIntro}
+                onOpenExportModal={(fmt) => handleOpenExportModal(fmt, 'All')}
+                onResetAllLogs={handleResetAllLogs}
+                onSignOut={handleSignOut}
+                onNotify={(msg) => showToast(msg)}
+              />
             ) : (
               <>
                 {activeTab === 'dashboard' && (
@@ -964,8 +1034,9 @@ export default function App() {
                     todaySummary={todaySummary}
                     dailyStreak={dailyStreak}
                     onOpenSettings={() => {
-                      setProfileFocusSection(null);
+                      setProfileInitialSubView(null);
                       setProfileOpen(true);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
                     onSelectBrand={setSelectedBrand}
                     onSearchChange={setSearchQuery}
@@ -998,6 +1069,7 @@ export default function App() {
                     onCancel={() => {
                       setActiveTab('dashboard');
                     }}
+                    onNotify={showToast}
                   />
                 )}
 
@@ -1032,8 +1104,9 @@ export default function App() {
                       setActiveTab('log');
                     }}
                     onOpenReminderSettings={() => {
-                      setProfileFocusSection('reminder');
+                      setProfileInitialSubView('notifications');
                       setProfileOpen(true);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
                   />
                 )}
@@ -1047,29 +1120,6 @@ export default function App() {
               </>
             )}
           </NavigationShell>
-
-          <ProfileSettingsDrawer
-            isOpen={profileOpen}
-            settings={settings}
-            userEmail={effectiveUser.email ?? undefined}
-            userPhotoURL={effectiveUser.photoURL ?? undefined}
-            logs={logs}
-            focusSection={profileFocusSection}
-            onClose={() => {
-              setProfileOpen(false);
-              setProfileFocusSection(null);
-            }}
-            onSaveSettings={handleSaveSettings}
-            onTogglePushNotifications={handleTogglePushNotifications}
-            onUpdateReminder={handleUpdateReminder}
-            onUpdateFunNudges={handleUpdateFunNudges}
-            onToggleTheme={handleToggleTheme}
-            onOpenLandingPage={handleOpenLandingPage}
-            onReplayIntro={handleReplayIntro}
-            onOpenExportModal={(fmt) => handleOpenExportModal(fmt, 'All')}
-            onResetAllLogs={handleResetAllLogs}
-            onSignOut={handleSignOut}
-          />
 
           <ExportModal
             isOpen={exportModal.open}
@@ -1109,6 +1159,7 @@ export default function App() {
                 onSubmit={handleSubmitLog}
                 onCancel={() => setEditingLog(null)}
                 onCelebrationDone={() => setEditingLog(null)}
+                onNotify={showToast}
               />
             )}
           </BottomSheet>
@@ -1126,7 +1177,11 @@ export default function App() {
             onDismiss={() => setForegroundPush(null)}
           />
 
-          <ToastBanner message={toastMessage} onDismiss={() => setToastMessage(null)} />
+          <ToastBanner
+            message={toastState?.message ?? null}
+            action={toastState?.action}
+            onDismiss={() => setToastState(null)}
+          />
         </>
       )}
     </>

@@ -63,6 +63,18 @@ export interface WorkLogDraft {
   description: string;
 }
 
+export type CurrencyCode = 'INR' | 'USD' | 'EUR' | 'GBP';
+
+export type PricingMode = 'per_minute' | 'per_second' | 'per_episode';
+
+export interface BillingRateConfig {
+  currency: CurrencyCode;
+  pricingMode: PricingMode;
+  baseRate: number;
+  brandOverrides: Record<string, number>;
+  upiOrPaymentNote?: string;
+}
+
 export interface UserProfileSettings {
   displayName: string;
   email: string;
@@ -79,6 +91,7 @@ export interface UserProfileSettings {
   reminderTime: string; // "HH:MM" 24h local format, default "18:00"
   funNudgesEnabled: boolean;
   funNudgeCount: 4 | 5;
+  billingRateConfig?: BillingRateConfig;
   updatedAt?: number;
 }
 
