@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_SETTINGS,
   type BillingRateConfig,
@@ -52,16 +52,29 @@ import { NavigationShell } from './components/NavigationShell';
 import { DashboardView } from './components/DashboardView';
 import { LogWorkView, type ToastAction } from './components/LogWorkView';
 import { HistoryView } from './components/HistoryView';
-import { InsightsPage } from './components/InsightsPage';
-import { TeamsComingSoonPage } from './components/TeamsComingSoonPage';
-import { ProfileTab, type ProfileSubView } from './components/ProfileTab';
-import { ExportModal } from './components/ExportModal';
+import type { ProfileSubView } from './components/ProfileTab';
 import { DeleteConfirmModal, ForegroundPushToast, ToastBanner } from './components/Modals';
 import { BottomSheet } from './components/BottomSheet';
 import {
   WhatsAppPreviewSheet,
   type WhatsAppPreviewPayload,
 } from './components/WhatsAppPreviewSheet';
+
+const loadProfileTab = () =>
+  import('./components/ProfileTab').then((m) => ({ default: m.ProfileTab }));
+const loadInsightsPage = () =>
+  import('./components/InsightsPage').then((m) => ({ default: m.InsightsPage }));
+const loadTeamsComingSoonPage = () =>
+  import('./components/TeamsComingSoonPage').then((m) => ({
+    default: m.TeamsComingSoonPage,
+  }));
+const loadExportModal = () =>
+  import('./components/ExportModal').then((m) => ({ default: m.ExportModal }));
+
+const LazyProfileTab = lazy(loadProfileTab);
+const LazyInsightsPage = lazy(loadInsightsPage);
+const LazyTeamsComingSoonPage = lazy(loadTeamsComingSoonPage);
+const LazyExportModal = lazy(loadExportModal);
 
 const THEME_PREF_KEY = 'framelog_theme';
 const INTRO_SEEN_KEY = 'framelog_intro_seen';
@@ -283,6 +296,28 @@ export default function App() {
 
   const [foregroundPush, setForegroundPush] = useState<ForegroundPushMessage | null>(null);
   const pushToastTimerRef = useRef<number | null>(null);
+  const deletingRef = useRef(false);
+
+  // Quietly prefetch lazy secondary views during browser idle time after workspace mounts
+  useEffect(() => {
+    if (!user && !isDevPreviewDemo) return;
+    const prefetch = () => {
+      void loadProfileTab();
+      void loadInsightsPage();
+      void loadTeamsComingSoonPage();
+      void loadExportModal();
+    };
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const id = win.requestIdleCallback(prefetch, { timeout: 2200 });
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(prefetch, 1000);
+    return () => window.clearTimeout(timer);
+  }, [user, isDevPreviewDemo]);
 
   const showToast = useCallback((message: string, action?: ToastAction) => {
     setToastState({ message, action });
@@ -730,32 +765,56 @@ export default function App() {
     }
   };
 
-  const handlePrevMonth = () => {
+  const handlePrevMonth = useCallback(() => {
     const d = new Date(selectedYear, selectedMonth - 1, 1, 12, 0, 0);
     setSelectedYear(d.getFullYear());
     setSelectedMonth(d.getMonth());
     setSelectedDateIso(toLocalIsoDate(d));
     setShowWholeMonth(true);
-  };
+  }, [selectedYear, selectedMonth]);
 
-  const handleNextMonth = () => {
+  const handleNextMonth = useCallback(() => {
     const d = new Date(selectedYear, selectedMonth + 1, 1, 12, 0, 0);
     setSelectedYear(d.getFullYear());
     setSelectedMonth(d.getMonth());
     setSelectedDateIso(toLocalIsoDate(d));
     setShowWholeMonth(true);
-  };
+  }, [selectedYear, selectedMonth]);
 
-  const handleSelectTab = (tab: NavTab) => {
+  const handleSelectTab = useCallback((tab: NavTab) => {
     setProfileOpen(false);
     setProfileInitialSubView(null);
     setActiveTab(tab);
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  }, []);
 
-  const handleStartEditLog = (log: WorkLog) => {
+  const handleStartEditLog = useCallback((log: WorkLog) => {
     setEditingLog(log);
-  };
+  }, []);
+
+  const handleNavigateLogWork = useCallback(() => {
+    setEditingLog(null);
+    setActiveTab('log');
+  }, []);
+
+  const handleOpenProfile = useCallback(() => {
+    setProfileInitialSubView(null);
+    setProfileOpen(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleOpenReminderSettings = useCallback(() => {
+    setProfileInitialSubView('notifications');
+    setProfileOpen(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleSelectDate = useCallback((iso: string) => {
+    setSelectedDateIso(iso);
+    const d = parseLocalIsoDate(iso);
+    setSelectedYear(d.getFullYear());
+    setSelectedMonth(d.getMonth());
+  }, []);
 
   const handleSubmitLog = async (
     draft: WorkLogDraft,
@@ -858,17 +917,28 @@ export default function App() {
     }
   };
 
-  const handleConfirmDelete = async (id: string) => {
-    if (!user) return;
-    try {
-      await firestoreService.deleteWorkLog(user.uid, id);
-      showToast('Work log deleted.');
-    } catch {
-      showToast('Could not delete work log right now.');
-    } finally {
-      setPendingDeleteLog(null);
-    }
-  };
+  const handleConfirmDelete = useCallback(
+    async (id: string) => {
+      if (deletingRef.current) return;
+      deletingRef.current = true;
+      try {
+        if (!user && isDevPreviewDemo) {
+          setLogs((prev) => prev.filter((item) => item.id !== id));
+          showToast('Work log deleted.');
+          return;
+        }
+        if (!user) return;
+        await firestoreService.deleteWorkLog(user.uid, id);
+        showToast('Work log deleted.');
+      } catch {
+        showToast('Could not delete work log right now.');
+      } finally {
+        deletingRef.current = false;
+        setPendingDeleteLog(null);
+      }
+    },
+    [user, isDevPreviewDemo, showToast]
+  );
 
   const handleResetAllLogs = async () => {
     if (!user) return;
@@ -893,9 +963,9 @@ export default function App() {
     }
   };
 
-  const handleOpenExportModal = (format: ExportFormat, brand = 'All') => {
+  const handleOpenExportModal = useCallback((format: ExportFormat, brand = 'All') => {
     setExportModal({ open: true, format, brand });
-  };
+  }, []);
 
   // While Firebase Auth resolves initial session, display the Episode-Scroll Splash Loader
   if (authLoading && !isDevPreviewDemo) {
@@ -980,42 +1050,40 @@ export default function App() {
             onPrevMonth={handlePrevMonth}
             onNextMonth={handleNextMonth}
             onToggleTheme={() => void handleToggleTheme()}
-            onOpenProfile={() => {
-              setProfileInitialSubView(null);
-              setProfileOpen(true);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
+            onOpenProfile={handleOpenProfile}
           >
             {dataLoading ? (
               <WorkspaceLoadingSkeleton />
             ) : profileOpen ? (
-              <ProfileTab
-                lastActiveTab={activeTab}
-                settings={settings}
-                rateConfig={rateConfig}
-                userEmail={effectiveUser.email ?? undefined}
-                userPhotoURL={effectiveUser.photoURL ?? undefined}
-                logs={logs}
-                initialSubView={profileInitialSubView}
-                onClearInitialSubView={() => setProfileInitialSubView(null)}
-                onBack={() => {
-                  setProfileOpen(false);
-                  setProfileInitialSubView(null);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                onSaveSettings={handleSaveSettings}
-                onSaveRateConfig={handleSaveRateConfig}
-                onTogglePushNotifications={handleTogglePushNotifications}
-                onUpdateReminder={handleUpdateReminder}
-                onUpdateFunNudges={handleUpdateFunNudges}
-                onToggleTheme={handleToggleTheme}
-                onOpenLandingPage={handleOpenLandingPage}
-                onReplayIntro={handleReplayIntro}
-                onOpenExportModal={(fmt) => handleOpenExportModal(fmt, 'All')}
-                onResetAllLogs={handleResetAllLogs}
-                onSignOut={handleSignOut}
-                onNotify={(msg) => showToast(msg)}
-              />
+              <Suspense fallback={<WorkspaceLoadingSkeleton />}>
+                <LazyProfileTab
+                  lastActiveTab={activeTab}
+                  settings={settings}
+                  rateConfig={rateConfig}
+                  userEmail={effectiveUser.email ?? undefined}
+                  userPhotoURL={effectiveUser.photoURL ?? undefined}
+                  logs={logs}
+                  initialSubView={profileInitialSubView}
+                  onClearInitialSubView={() => setProfileInitialSubView(null)}
+                  onBack={() => {
+                    setProfileOpen(false);
+                    setProfileInitialSubView(null);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  onSaveSettings={handleSaveSettings}
+                  onSaveRateConfig={handleSaveRateConfig}
+                  onTogglePushNotifications={handleTogglePushNotifications}
+                  onUpdateReminder={handleUpdateReminder}
+                  onUpdateFunNudges={handleUpdateFunNudges}
+                  onToggleTheme={handleToggleTheme}
+                  onOpenLandingPage={handleOpenLandingPage}
+                  onReplayIntro={handleReplayIntro}
+                  onOpenExportModal={(fmt) => handleOpenExportModal(fmt, 'All')}
+                  onResetAllLogs={handleResetAllLogs}
+                  onSignOut={handleSignOut}
+                  onNotify={showToast}
+                />
+              </Suspense>
             ) : (
               <>
                 {activeTab === 'dashboard' && (
@@ -1033,24 +1101,12 @@ export default function App() {
                     monthlySummary={monthlySummary}
                     todaySummary={todaySummary}
                     dailyStreak={dailyStreak}
-                    onOpenSettings={() => {
-                      setProfileInitialSubView(null);
-                      setProfileOpen(true);
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
+                    onOpenSettings={handleOpenProfile}
                     onSelectBrand={setSelectedBrand}
                     onSearchChange={setSearchQuery}
-                    onSelectDate={(iso) => {
-                      setSelectedDateIso(iso);
-                      const d = parseLocalIsoDate(iso);
-                      setSelectedYear(d.getFullYear());
-                      setSelectedMonth(d.getMonth());
-                    }}
+                    onSelectDate={handleSelectDate}
                     onToggleWholeMonth={setShowWholeMonth}
-                    onNavigateLogWork={() => {
-                      setEditingLog(null);
-                      setActiveTab('log');
-                    }}
+                    onNavigateLogWork={handleNavigateLogWork}
                     onEditLog={handleStartEditLog}
                     onRequestDeleteLog={setPendingDeleteLog}
                     onOpenWhatsAppPreview={setWhatsappPreview}
@@ -1078,10 +1134,7 @@ export default function App() {
                     logs={logs}
                     brands={settings.customBrands}
                     todayIso={todayIso}
-                    onNavigateLogWork={() => {
-                      setEditingLog(null);
-                      setActiveTab('log');
-                    }}
+                    onNavigateLogWork={handleNavigateLogWork}
                     onEditLog={handleStartEditLog}
                     onRequestDeleteLog={setPendingDeleteLog}
                     onOpenExportModal={handleOpenExportModal}
@@ -1091,47 +1144,48 @@ export default function App() {
                 )}
 
                 {activeTab === 'insights' && (
-                  <InsightsPage
-                    logs={logs}
-                    settings={settings}
-                    todayIso={todayIso}
-                    monthLabel={monthLabel}
-                    dailyStreak={dailyStreak}
-                    theme={theme}
-                    onUpdateTargets={handleUpdateTargets}
-                    onNavigateLogWork={() => {
-                      setEditingLog(null);
-                      setActiveTab('log');
-                    }}
-                    onOpenReminderSettings={() => {
-                      setProfileInitialSubView('notifications');
-                      setProfileOpen(true);
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
-                  />
+                  <Suspense fallback={<WorkspaceLoadingSkeleton />}>
+                    <LazyInsightsPage
+                      logs={logs}
+                      settings={settings}
+                      todayIso={todayIso}
+                      monthLabel={monthLabel}
+                      dailyStreak={dailyStreak}
+                      theme={theme}
+                      onUpdateTargets={handleUpdateTargets}
+                      onNavigateLogWork={handleNavigateLogWork}
+                      onOpenReminderSettings={handleOpenReminderSettings}
+                    />
+                  </Suspense>
                 )}
 
                 {activeTab === 'teams' && (
-                  <TeamsComingSoonPage
-                    isWaitlisted={Boolean(settings.teamsWaitlist)}
-                    onJoinWaitlist={handleJoinTeamsWaitlist}
-                  />
+                  <Suspense fallback={<WorkspaceLoadingSkeleton />}>
+                    <LazyTeamsComingSoonPage
+                      isWaitlisted={Boolean(settings.teamsWaitlist)}
+                      onJoinWaitlist={handleJoinTeamsWaitlist}
+                    />
+                  </Suspense>
                 )}
               </>
             )}
           </NavigationShell>
 
-          <ExportModal
-            isOpen={exportModal.open}
-            initialFormat={exportModal.format}
-            initialBrand={exportModal.brand}
-            logs={logs}
-            brands={settings.customBrands}
-            settings={settings}
-            todayIso={todayIso}
-            onClose={() => setExportModal((prev) => ({ ...prev, open: false }))}
-            onExported={showToast}
-          />
+          {exportModal.open && (
+            <Suspense fallback={null}>
+              <LazyExportModal
+                isOpen={exportModal.open}
+                initialFormat={exportModal.format}
+                initialBrand={exportModal.brand}
+                logs={logs}
+                brands={settings.customBrands}
+                settings={settings}
+                todayIso={todayIso}
+                onClose={() => setExportModal((prev) => ({ ...prev, open: false }))}
+                onExported={showToast}
+              />
+            </Suspense>
+          )}
 
           <DeleteConfirmModal
             log={pendingDeleteLog}

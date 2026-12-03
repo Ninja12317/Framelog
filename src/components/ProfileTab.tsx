@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -52,9 +52,18 @@ import { getIstDateIso } from '../utils/episodeUtils';
 import { useMotionPreference } from '../hooks/useMotionPreference';
 import { PWAInstallAction } from './NavigationShell';
 import { BottomSheet } from './BottomSheet';
-import { AchievementsSheet, renderAchievementIcon } from './AchievementsSheet';
-import { WalletSheet } from './WalletSheet';
-import { InvoiceGeneratorSheet } from './InvoiceGeneratorSheet';
+import { BadgeEmblem } from './BadgeEmblem';
+
+const loadAchievementsSheet = () =>
+  import('./AchievementsSheet').then((m) => ({ default: m.AchievementsSheet }));
+const loadWalletSheet = () =>
+  import('./WalletSheet').then((m) => ({ default: m.WalletSheet }));
+const loadInvoiceGeneratorSheet = () =>
+  import('./InvoiceGeneratorSheet').then((m) => ({ default: m.InvoiceGeneratorSheet }));
+
+const LazyAchievementsSheet = lazy(loadAchievementsSheet);
+const LazyWalletSheet = lazy(loadWalletSheet);
+const LazyInvoiceGeneratorSheet = lazy(loadInvoiceGeneratorSheet);
 
 export type ProfileSubView =
   | null
@@ -160,9 +169,30 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   const [pushBusy, setPushBusy] = useState(false);
   const [reminderBusy, setReminderBusy] = useState(false);
 
-  // Account state
+  // Account & save guards
   const [confirmResetLogs, setConfirmResetLogs] = useState(false);
+  const [resettingLogs, setResettingLogs] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+
+  // Quietly prefetch Profile sheet chunks during browser idle time
+  useEffect(() => {
+    const prefetch = () => {
+      void loadWalletSheet();
+      void loadInvoiceGeneratorSheet();
+      void loadAchievementsSheet();
+    };
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const id = win.requestIdleCallback(prefetch, { timeout: 1800 });
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(prefetch, 600);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     if (initialSubView) {
@@ -284,27 +314,33 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
 
   const handleSubmitProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    const parsedHours = Number.parseFloat(goalHours);
-    const safeMonthlyMin =
-      Number.isFinite(parsedHours) && parsedHours >= 1
-        ? Math.round(Math.min(500, parsedHours) * 60)
-        : settings.monthlyGoalMinutes;
+    if (savingProfile) return;
+    setSavingProfile(true);
+    try {
+      const parsedHours = Number.parseFloat(goalHours);
+      const safeMonthlyMin =
+        Number.isFinite(parsedHours) && parsedHours >= 1
+          ? Math.round(Math.min(500, parsedHours) * 60)
+          : settings.monthlyGoalMinutes;
 
-    const parsedDaily = Number.parseInt(dailyTargetMin, 10);
-    const safeDailyMin =
-      Number.isFinite(parsedDaily) && parsedDaily >= 5
-        ? Math.min(720, parsedDaily)
-        : settings.dailyTargetMinutes;
+      const parsedDaily = Number.parseInt(dailyTargetMin, 10);
+      const safeDailyMin =
+        Number.isFinite(parsedDaily) && parsedDaily >= 5
+          ? Math.min(720, parsedDaily)
+          : settings.dailyTargetMinutes;
 
-    await onSaveSettings({
-      displayName: displayName.trim() || 'Creator',
-      roleTitle: roleTitle.trim() || 'AI Video Episode Producer',
-      bioDescription: bioDescription.trim(),
-      monthlyGoalMinutes: safeMonthlyMin,
-      dailyTargetMinutes: safeDailyMin,
-      customBrands: brands,
-    });
-    setActiveSheet(null);
+      await onSaveSettings({
+        displayName: displayName.trim() || 'Creator',
+        roleTitle: roleTitle.trim() || 'AI Video Episode Producer',
+        bioDescription: bioDescription.trim(),
+        monthlyGoalMinutes: safeMonthlyMin,
+        dailyTargetMinutes: safeDailyMin,
+        customBrands: brands,
+      });
+      setActiveSheet(null);
+    } finally {
+      setSavingProfile(false);
+    }
   };
 
   const menuItems: Array<{
@@ -469,10 +505,23 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
               {achievements.recentUnlocked.map((badge) => (
                 <span
                   key={badge.id}
-                  className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full bg-[#E5F73B]/18 dark:bg-[#E5F73B]/12 border border-[#7D8C00]/30 dark:border-[#E5F73B]/35 text-[11px] font-bold text-zinc-900 dark:text-[#E5F73B] whitespace-nowrap shrink-0"
+                  data-mini-badge-id={badge.id}
+                  className="inline-flex items-center gap-1.5 h-8 pl-1.5 pr-2.5 rounded-full bg-[#E5F73B]/18 dark:bg-[#E5F73B]/12 border border-[#7D8C00]/30 dark:border-[#E5F73B]/35 text-[11px] font-bold text-zinc-900 dark:text-[#E5F73B] whitespace-nowrap shrink-0"
                 >
-                  {renderAchievementIcon(badge.iconKey, 'w-3.5 h-3.5 shrink-0')}
+                  <BadgeEmblem
+                    badgeId={badge.id}
+                    unlocked={badge.unlocked}
+                    progressPercent={badge.progressPercent}
+                    size={22}
+                    animateOnMount={false}
+                    disableSheen
+                  />
                   <span>{badge.title}</span>
+                  {badge.timesEarned > 1 && (
+                    <span className="font-mono text-[10px] opacity-80">
+                      ×{badge.timesEarned}
+                    </span>
+                  )}
                 </span>
               ))}
             </div>
@@ -545,39 +594,51 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
         </span>
       </footer>
 
-      {/* 1. Wallet & Earnings BottomSheet */}
-      <WalletSheet
-        isOpen={activeSheet === 'wallet'}
-        onClose={() => setActiveSheet(null)}
-        logs={logs}
-        brands={settings.customBrands}
-        todayIso={todayIstIso}
-        rateConfig={rateConfig}
-        onSaveRateConfig={onSaveRateConfig}
-        onOpenInvoiceGenerator={() => setActiveSheet('invoice')}
-      />
+      {/* 1. Wallet & Earnings BottomSheet (Lazy-loaded) */}
+      {activeSheet === 'wallet' && (
+        <Suspense fallback={null}>
+          <LazyWalletSheet
+            isOpen={activeSheet === 'wallet'}
+            onClose={() => setActiveSheet(null)}
+            logs={logs}
+            brands={settings.customBrands}
+            todayIso={todayIstIso}
+            rateConfig={rateConfig}
+            onSaveRateConfig={onSaveRateConfig}
+            onOpenInvoiceGenerator={() => setActiveSheet('invoice')}
+          />
+        </Suspense>
+      )}
 
-      {/* 2. Invoice Generator BottomSheet */}
-      <InvoiceGeneratorSheet
-        isOpen={activeSheet === 'invoice'}
-        onClose={() => setActiveSheet(null)}
-        logs={logs}
-        brands={settings.customBrands}
-        displayName={settings.displayName}
-        todayIso={todayIstIso}
-        rateConfig={rateConfig}
-        onSavePaymentNote={(note) => {
-          void onSaveRateConfig({ ...rateConfig, upiOrPaymentNote: note });
-        }}
-        onNotify={onNotify}
-      />
+      {/* 2. Invoice Generator BottomSheet (Lazy-loaded) */}
+      {activeSheet === 'invoice' && (
+        <Suspense fallback={null}>
+          <LazyInvoiceGeneratorSheet
+            isOpen={activeSheet === 'invoice'}
+            onClose={() => setActiveSheet(null)}
+            logs={logs}
+            brands={settings.customBrands}
+            displayName={settings.displayName}
+            todayIso={todayIstIso}
+            rateConfig={rateConfig}
+            onSavePaymentNote={(note) => {
+              void onSaveRateConfig({ ...rateConfig, upiOrPaymentNote: note });
+            }}
+            onNotify={onNotify}
+          />
+        </Suspense>
+      )}
 
-      {/* 3. Achievement Badges & Milestones BottomSheet */}
-      <AchievementsSheet
-        isOpen={activeSheet === 'achievements'}
-        onClose={() => setActiveSheet(null)}
-        summary={achievements}
-      />
+      {/* 3. Achievement Badges & Milestones BottomSheet (Lazy-loaded) */}
+      {activeSheet === 'achievements' && (
+        <Suspense fallback={null}>
+          <LazyAchievementsSheet
+            isOpen={activeSheet === 'achievements'}
+            onClose={() => setActiveSheet(null)}
+            summary={achievements}
+          />
+        </Suspense>
+      )}
 
       {/* 4. Notifications & Daily Reminders BottomSheet */}
       <BottomSheet
@@ -940,14 +1001,21 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                 </button>
                 <button
                   type="button"
+                  disabled={resettingLogs}
                   onClick={async () => {
-                    await onResetAllLogs();
-                    setConfirmResetLogs(false);
-                    setActiveSheet(null);
+                    if (resettingLogs) return;
+                    setResettingLogs(true);
+                    try {
+                      await onResetAllLogs();
+                      setConfirmResetLogs(false);
+                      setActiveSheet(null);
+                    } finally {
+                      setResettingLogs(false);
+                    }
                   }}
-                  className="flex-1 h-9 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
+                  className="flex-1 h-9 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
                 >
-                  Confirm Reset
+                  {resettingLogs ? 'Resetting...' : 'Confirm Reset'}
                 </button>
               </div>
             </div>

@@ -65,8 +65,16 @@ export function useSwipeTabs({
     let lastTime = 0;
     let velocityX = 0;
     let rafId: number | null = null;
+    let resetTimerId: number | null = null;
     let pendingTranslateX = 0;
     let pendingProgress = 0;
+
+    const clearResetTimer = () => {
+      if (resetTimerId !== null) {
+        window.clearTimeout(resetTimerId);
+        resetTimerId = null;
+      }
+    };
 
     const applyTransform = (x: number, withTransition: boolean) => {
       if (withTransition && !reducedMotionRef.current) {
@@ -83,8 +91,10 @@ export function useSwipeTabs({
     };
 
     const resetTransformSmooth = () => {
+      clearResetTimer();
       applyTransform(0, true);
-      window.setTimeout(() => {
+      resetTimerId = window.setTimeout(() => {
+        resetTimerId = null;
         if (!tracking) {
           el.style.transition = '';
           el.style.transform = '';
@@ -98,6 +108,7 @@ export function useSwipeTabs({
       if (e.touches.length !== 1) return;
       if (isInsideProtectedZone(e.target)) return;
 
+      clearResetTimer();
       const touch = e.touches[0];
       tracking = true;
       axis = 'undecided';
@@ -215,6 +226,7 @@ export function useSwipeTabs({
 
     return () => {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
+      clearResetTimer();
       el.removeEventListener('touchstart', handleTouchStart);
       el.removeEventListener('touchmove', handleTouchMove);
       el.removeEventListener('touchend', finishTouch);

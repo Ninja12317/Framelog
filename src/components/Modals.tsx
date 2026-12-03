@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { AlertTriangle, BellRing, CheckCircle2, X } from 'lucide-react';
 import type { WorkLog } from '../types/workLog';
 import type { ForegroundPushMessage } from '../services/pushService';
@@ -15,7 +15,23 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
   onCancel,
   onConfirm,
 }) => {
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  useEffect(() => {
+    setIsDeleting(false);
+  }, [log?.id]);
+
   if (!log) return null;
+
+  const handleConfirm = async () => {
+    if (isDeleting) return;
+    setIsDeleting(true);
+    try {
+      await onConfirm(log.id);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
 
   return (
     <div
@@ -24,7 +40,7 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
       aria-modal="true"
       aria-labelledby="delete-modal-title"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onCancel();
+        if (e.target === e.currentTarget && !isDeleting) onCancel();
       }}
     >
       <div className="animate-panel-enter w-full max-w-sm rounded-[26px] bg-white dark:bg-[#141417]/95 border border-zinc-200 dark:border-white/10 shadow-2xl p-6 text-zinc-950 dark:text-white">
@@ -43,17 +59,19 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
         <div className="mt-6 flex items-center gap-3">
           <button
             type="button"
+            disabled={isDeleting}
             onClick={onCancel}
-            className="flex-1 h-11 rounded-full fl-nested text-sm font-semibold text-zinc-700 dark:text-zinc-200 hover:border-zinc-400 dark:hover:border-white/20 transition-colors cursor-pointer"
+            className="flex-1 h-11 rounded-full fl-nested text-sm font-semibold text-zinc-700 dark:text-zinc-200 hover:border-zinc-400 dark:hover:border-white/20 transition-colors cursor-pointer disabled:opacity-50"
           >
             Cancel
           </button>
           <button
             type="button"
-            onClick={() => void onConfirm(log.id)}
-            className="flex-1 h-11 rounded-full bg-red-600 hover:bg-red-700 text-white text-sm font-semibold transition-colors cursor-pointer"
+            disabled={isDeleting}
+            onClick={() => void handleConfirm()}
+            className="flex-1 h-11 rounded-full bg-red-600 hover:bg-red-700 text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
           >
-            Delete Log
+            {isDeleting ? 'Deleting...' : 'Delete Log'}
           </button>
         </div>
       </div>

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Check, Copy, ExternalLink, MessageCircle, RotateCcw } from 'lucide-react';
 import {
   buildWhatsAppShareUrl,
@@ -28,6 +28,16 @@ export const WhatsAppPreviewSheet: React.FC<WhatsAppPreviewSheetProps> = ({
   const { triggerHaptic } = useMotionPreference();
   const [draftText, setDraftText] = useState(preview?.message ?? '');
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     setDraftText(preview?.message ?? '');
@@ -44,7 +54,13 @@ export const WhatsAppPreviewSheet: React.FC<WhatsAppPreviewSheetProps> = ({
       triggerHaptic(12);
       setCopied(true);
       onNotify('Daily update copied for WhatsApp ✓');
-      window.setTimeout(() => setCopied(false), 1800);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        copyTimerRef.current = null;
+      }, 1800);
     } else {
       onNotify('Could not copy update right now.');
     }

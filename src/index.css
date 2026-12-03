@@ -19,6 +19,23 @@
   --text-primary: #09090B;
   --text-secondary: #52525B;
   --text-muted: #71717A;
+  --medallion-plate-top: #F2F4F7;
+  --medallion-plate-bot: #DFE3EB;
+  --medallion-rim-hi: #8E95A4;
+  --medallion-rim-lo: #4B515E;
+  --medallion-inner-ring: rgba(17, 18, 22, 0.14);
+  --medallion-inlay: #5F6E00;
+  --medallion-inlay-sub: rgba(95, 110, 0, 0.36);
+  --medallion-locked-bg: #ECEEF2;
+  --medallion-locked-wire: #8A909E;
+  --medallion-locked-ring-track: #D4D7DF;
+  --medallion-locked-ring-fill: #5F6E00;
+  --medallion-rim-slice: #565B68;
+  --medallion-back-top: #F2F4F7;
+  --medallion-back-bot: #E1E5ED;
+  --medallion-back-text: #5F6E00;
+  --medallion-back-primary: #111216;
+  --medallion-back-muted: #52525B;
   color-scheme: light;
 }
 
@@ -31,6 +48,23 @@
   --text-primary: #FFFFFF;
   --text-secondary: #A1A1AA;
   --text-muted: #64646D;
+  --medallion-plate-top: #22242C;
+  --medallion-plate-bot: #111216;
+  --medallion-rim-hi: #4B4F5C;
+  --medallion-rim-lo: #1A1C22;
+  --medallion-inner-ring: rgba(255, 255, 255, 0.1);
+  --medallion-inlay: #E5F73B;
+  --medallion-inlay-sub: rgba(229, 247, 59, 0.42);
+  --medallion-locked-bg: #131419;
+  --medallion-locked-wire: #3E414C;
+  --medallion-locked-ring-track: #262831;
+  --medallion-locked-ring-fill: #E5F73B;
+  --medallion-rim-slice: #23252E;
+  --medallion-back-top: #1B1D24;
+  --medallion-back-bot: #0E0F13;
+  --medallion-back-text: #E5F73B;
+  --medallion-back-primary: #FFFFFF;
+  --medallion-back-muted: #A1A1AA;
   color-scheme: dark;
 }
 
@@ -49,6 +83,12 @@
     background-color: var(--bg-canvas);
     color: var(--text-primary);
     overflow-x: clip;
+  }
+
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
   }
 
   .dark body {
@@ -498,6 +538,40 @@ input[type="number"] {
 
 .animate-sheet-modal-in {
   animation: sheet-modal-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Bespoke SVG Medallion Animations (GPU-only) */
+@keyframes badge-sheen-sweep {
+  0%, 74% {
+    transform: translate3d(-12px, 0, 0) skewX(-20deg);
+    opacity: 0;
+  }
+  78% {
+    opacity: 1;
+  }
+  94% {
+    transform: translate3d(172px, 0, 0) skewX(-20deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(185px, 0, 0) skewX(-20deg);
+    opacity: 0;
+  }
+}
+
+.badge-sheen-bar {
+  transform: translate3d(-12px, 0, 0) skewX(-20deg);
+  animation: badge-sheen-sweep 6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.badge-sheen-host:hover .badge-sheen-bar,
+button:hover .badge-sheen-bar {
+  animation-duration: 1.5s;
+}
+
+.badge-ring-fill {
+  transition: stroke-dashoffset 680ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {

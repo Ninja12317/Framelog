@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Calendar,
@@ -77,6 +77,16 @@ export const EpisodeLogCard: React.FC<{
 }> = React.memo(({ log, onEdit, onDelete, onCopied }) => {
   const [expanded, setExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const handleCopyEntry = async () => {
     const text = formatSingleLogWhatsAppUpdate(log);
@@ -84,7 +94,13 @@ export const EpisodeLogCard: React.FC<{
     if (ok) {
       setCopied(true);
       onCopied?.('Entry copied for WhatsApp ✓');
-      window.setTimeout(() => setCopied(false), 1600);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        copyTimerRef.current = null;
+      }, 1600);
     } else {
       onCopied?.('Could not copy entry right now.');
     }
@@ -353,7 +369,7 @@ const DashboardKpiGrid: React.FC<{
 
 DashboardKpiGrid.displayName = 'DashboardKpiGrid';
 
-export const DashboardView: React.FC<DashboardViewProps> = ({
+export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
   logs,
   displayName,
   brands,
@@ -382,6 +398,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [localSearch, setLocalSearch] = useState(searchQuery);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [copiedDaily, setCopiedDaily] = useState(false);
+  const dailyCopyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (dailyCopyTimerRef.current !== null) {
+        window.clearTimeout(dailyCopyTimerRef.current);
+        dailyCopyTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // Sync external clears (e.g., reset logs) into local input
   useEffect(() => {
@@ -438,7 +464,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     if (ok) {
       setCopiedDaily(true);
       onNotify('Daily update copied for WhatsApp ✓');
-      window.setTimeout(() => setCopiedDaily(false), 1800);
+      if (dailyCopyTimerRef.current !== null) {
+        window.clearTimeout(dailyCopyTimerRef.current);
+      }
+      dailyCopyTimerRef.current = window.setTimeout(() => {
+        setCopiedDaily(false);
+        dailyCopyTimerRef.current = null;
+      }, 1800);
     } else {
       onNotify('Could not copy daily update right now.');
     }
@@ -863,4 +895,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </section>
     </div>
   );
-};
+});
+
+DashboardView.displayName = 'DashboardView';

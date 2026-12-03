@@ -1,6 +1,3 @@
-import * as XLSX from 'xlsx';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import type { BillingRateConfig, WorkLog } from '../types/workLog';
 import {
   formatDurationClock,
@@ -121,9 +118,11 @@ export function buildInvoiceData(
   const items: InvoiceLineItem[] = filtered.map((log) => {
     const { rate } = resolveRateForBrand(log.brand, rateConfig);
     uniqueRates.add(rate);
-    const lineTotal = calculateLogEarnings(log, rateConfig);
-    const epCount = log.episodes?.length || 0;
-    const durSecs = Math.max(0, log.totalDurationSeconds || 0);
+    const rawLineTotal = calculateLogEarnings(log, rateConfig);
+    const lineTotal = Number.isFinite(rawLineTotal) && rawLineTotal > 0 ? rawLineTotal : 0;
+    const epCount = Array.isArray(log.episodes) ? log.episodes.length : 0;
+    const rawSecs = Number(log.totalDurationSeconds);
+    const durSecs = Number.isFinite(rawSecs) && rawSecs > 0 ? Math.round(rawSecs) : 0;
 
     totalEpisodes += epCount;
     totalSeconds += durSecs;
@@ -187,12 +186,22 @@ function sanitizeFilenameSlug(value: string): string {
 function triggerBlobDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  let scheduledRevoke = false;
+  try {
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    scheduledRevoke = true;
+  } finally {
+    if (link.parentNode) {
+      link.parentNode.removeChild(link);
+    }
+    if (!scheduledRevoke) {
+      URL.revokeObjectURL(url);
+    }
+  }
 }
 
 function escapeCsvCell(value: string | number): string {
@@ -258,7 +267,8 @@ export function exportInvoiceCsv(data: InvoiceDocumentData): string {
   return filename;
 }
 
-export function exportInvoiceExcel(data: InvoiceDocumentData): string {
+export async function exportInvoiceExcel(data: InvoiceDocumentData): Promise<string> {
+  const XLSX = await import('xlsx');
   const filename = `FrameLog_Invoice_${sanitizeFilenameSlug(data.invoiceNumber)}.xlsx`;
   const workbook = XLSX.utils.book_new();
 
@@ -322,7 +332,11 @@ export function exportInvoiceExcel(data: InvoiceDocumentData): string {
   return filename;
 }
 
-export function exportInvoicePdf(data: InvoiceDocumentData): string {
+export async function exportInvoicePdf(data: InvoiceDocumentData): Promise<string> {
+  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
   const filename = `FrameLog_Invoice_${sanitizeFilenameSlug(data.invoiceNumber)}.pdf`;
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();

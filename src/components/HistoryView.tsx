@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarDays,
   Check,
@@ -61,7 +61,7 @@ const TIME_PRESETS: Array<{ id: HistoryTimePreset; label: string }> = [
   { id: 'custom', label: 'Custom Range' },
 ];
 
-export const HistoryView: React.FC<HistoryViewProps> = ({
+export const HistoryView: React.FC<HistoryViewProps> = React.memo(({
   logs,
   brands,
   todayIso,
@@ -81,6 +81,16 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [viewMode, setViewMode] = useState<'grouped' | 'table'>('grouped');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -125,15 +135,24 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
     onOpenExportModal(format, selectedBrand);
   };
 
+  const scheduleClearCopied = (targetKey: string) => {
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+    }
+    copiedTimerRef.current = window.setTimeout(() => {
+      setCopiedKey((curr) => (curr === targetKey ? null : curr));
+      copiedTimerRef.current = null;
+    }, 1600);
+  };
+
   const handleCopyDay = async (dateIso: string, dayLogs: WorkLog[]) => {
     const text = formatDailyWhatsAppUpdate(dateIso, dayLogs);
     const ok = await copyTextToClipboard(text);
     if (ok) {
-      setCopiedKey(`day:${dateIso}`);
+      const key = `day:${dateIso}`;
+      setCopiedKey(key);
       onNotify('Daily update copied for WhatsApp ✓');
-      window.setTimeout(() => {
-        setCopiedKey((curr) => (curr === `day:${dateIso}` ? null : curr));
-      }, 1600);
+      scheduleClearCopied(key);
     } else {
       onNotify('Could not copy daily update right now.');
     }
@@ -143,11 +162,10 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
     const text = formatSingleLogWhatsAppUpdate(log);
     const ok = await copyTextToClipboard(text);
     if (ok) {
-      setCopiedKey(`row:${log.id}`);
+      const key = `row:${log.id}`;
+      setCopiedKey(key);
       onNotify('Entry copied for WhatsApp ✓');
-      window.setTimeout(() => {
-        setCopiedKey((curr) => (curr === `row:${log.id}` ? null : curr));
-      }, 1600);
+      scheduleClearCopied(key);
     } else {
       onNotify('Could not copy entry right now.');
     }
@@ -628,4 +646,6 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
       )}
     </div>
   );
-};
+});
+
+HistoryView.displayName = 'HistoryView';

@@ -100,6 +100,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [minDurationMin, setMinDurationMin] = useState('');
   const [maxDurationMin, setMaxDurationMin] = useState('');
   const [brand, setBrand] = useState(initialBrand);
+  const [isExporting, setIsExporting] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -175,28 +176,37 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleDownload = () => {
-    if (matchingLogs.length === 0) return;
+  const handleDownload = async () => {
+    if (matchingLogs.length === 0 || isExporting) return;
+    setIsExporting(true);
+    try {
+      let savedName = previewFilename;
+      if (format === 'csv') {
+        savedName = exportLogsToCsv(matchingLogs, config);
+      } else if (format === 'xlsx') {
+        savedName = await exportLogsToExcel(matchingLogs, config, todayIso);
+      } else {
+        savedName = await exportLogsToPdf(matchingLogs, settings, config, todayIso);
+      }
 
-    let savedName = previewFilename;
-    if (format === 'csv') {
-      savedName = exportLogsToCsv(matchingLogs, config);
-    } else if (format === 'xlsx') {
-      savedName = exportLogsToExcel(matchingLogs, config, todayIso);
-    } else {
-      savedName = exportLogsToPdf(matchingLogs, settings, config, todayIso);
+      onExported(
+        `Downloaded ${savedName} (${matchingLogs.length} ${matchingLogs.length === 1 ? 'entry' : 'entries'}).`
+      );
+      onClose();
+    } catch {
+      onExported('Could not generate report right now. Please try again.');
+    } finally {
+      setIsExporting(false);
     }
-
-    onExported(`Downloaded ${savedName} (${matchingLogs.length} ${matchingLogs.length === 1 ? 'entry' : 'entries'}).`);
-    onClose();
   };
 
-  const ctaLabel =
-    format === 'csv'
-      ? 'Download CSV Report'
-      : format === 'xlsx'
-      ? 'Download Excel Workbook'
-      : 'Download PDF Report';
+  const ctaLabel = isExporting
+    ? 'Generating Report...'
+    : format === 'csv'
+    ? 'Download CSV Report'
+    : format === 'xlsx'
+    ? 'Download Excel Workbook'
+    : 'Download PDF Report';
 
   return (
     <div
@@ -530,8 +540,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         <div className="px-6 py-4 border-t border-zinc-200/80 dark:border-white/[0.08]">
           <SignaturePillButton
             label={ctaLabel}
-            onClick={handleDownload}
-            disabled={matchingLogs.length === 0}
+            onClick={() => void handleDownload()}
+            disabled={matchingLogs.length === 0 || isExporting}
             icon="arrow"
           />
         </div>

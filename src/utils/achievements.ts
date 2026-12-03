@@ -9,12 +9,28 @@ import { countWorkUnits } from './efficiencyAnalytics';
 import { getIstDateIso } from './episodeUtils';
 
 export type AchievementCategory = 'daily' | 'weekly' | 'monthly' | 'all_time';
+export type AchievementResetCycle = 'daily' | 'weekly' | 'monthly' | 'all_time';
+
+export type AchievementBadgeId =
+  | 'daily-warmup'
+  | 'daily-sprinter'
+  | 'studio-marathon'
+  | 'weekly-rhythm'
+  | 'weekly-60m-club'
+  | 'weekly-powerhouse'
+  | 'monthly-builder'
+  | 'monthly-pro'
+  | 'monthly-legend'
+  | 'first-hour-shipped'
+  | 'seven-day-iron-streak'
+  | 'zero-rework-week';
 
 export interface AchievementBadge {
-  id: string;
+  id: AchievementBadgeId;
   title: string;
   description: string;
   category: AchievementCategory;
+  resetCycle: AchievementResetCycle;
   iconKey:
     | 'flame'
     | 'zap'
@@ -30,7 +46,9 @@ export interface AchievementBadge {
     | 'check';
   unlocked: boolean;
   unlockedDate: string | null;
-  currentValue: number; // seconds, days, or episodes depending on unit
+  lastEarnedDate: string | null;
+  timesEarned: number;
+  currentValue: number; // active cycle seconds, days, or episodes depending on unit
   targetValue: number;
   unit: 'seconds' | 'days' | 'episodes';
   progressPercent: number;
@@ -61,12 +79,27 @@ export interface AchievementsSummary {
   nextMilestone: NextMilestoneSummary;
 }
 
+function safeSeconds(value: number | undefined | null): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return 0;
+  return Math.floor(value);
+}
+
 /**
- * Returns the Sunday ISO date (YYYY-MM-DD) for the week containing `dateIso`.
+ * Returns the ISO week Monday date (YYYY-MM-DD) for the Mon–Sun week containing `dateIso`.
+ * Auto-resets every Monday 12:00 AM IST.
+ */
+export function getIsoWeekStartIso(dateIso: string): string {
+  const d = parseLocalIsoDate(dateIso);
+  const dow = d.getDay(); // 0 = Sun, 1 = Mon ... 6 = Sat
+  const offsetToMonday = dow === 0 ? -6 : 1 - dow;
+  return shiftIsoDays(dateIso, offsetToMonday);
+}
+
+/**
+ * Backwards-compatible alias pointing to ISO Mon–Sun week start.
  */
 export function getWeekStartIso(dateIso: string): string {
-  const d = parseLocalIsoDate(dateIso);
-  return shiftIsoDays(dateIso, -d.getDay());
+  return getIsoWeekStartIso(dateIso);
 }
 
 /**
@@ -74,23 +107,24 @@ export function getWeekStartIso(dateIso: string): string {
  * so progress displays match creator expectations cleanly (e.g., "42:15 / 60:00").
  */
 export function formatMilestoneMinutesClock(totalSeconds: number): string {
-  const safe = Math.max(0, Math.floor(totalSeconds));
+  const safe = safeSeconds(totalSeconds);
   const mins = Math.floor(safe / 60);
   const secs = safe % 60;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
 function clampPct(current: number, target: number): number {
-  if (target <= 0) return 100;
+  if (!Number.isFinite(target) || target <= 0) return 100;
+  if (!Number.isFinite(current) || current <= 0) return 0;
   return Math.max(0, Math.min(100, Math.round((current / target) * 100)));
 }
 
-function resolveCreatorTier(totalSeconds: number, unlockedCount: number): string {
-  const totalMins = totalSeconds / 60;
-  if (unlockedCount >= 10 || totalMins >= 600) return 'Studio Legend';
-  if (unlockedCount >= 7 || totalMins >= 300) return 'Master Producer';
-  if (unlockedCount >= 4 || totalMins >= 120) return 'Episodic Pro';
-  if (unlockedCount >= 2 || totalMins >= 30) return 'Rising Creator';
+function resolveCreatorTier(totalSeconds: number, lifetimeEarnedCount: number): string {
+  const totalMins = safeSeconds(totalSeconds) / 60;
+  if (lifetimeEarnedCount >= 10 || totalMins >= 600) return 'Studio Legend';
+  if (lifetimeEarnedCount >= 7 || totalMins >= 300) return 'Master Producer';
+  if (lifetimeEarnedCount >= 4 || totalMins >= 120) return 'Episodic Pro';
+  if (lifetimeEarnedCount >= 2 || totalMins >= 30) return 'Rising Creator';
   return 'Rookie Cutter';
 }
 
@@ -103,8 +137,12 @@ interface PeriodBucket {
 }
 
 /**
- * Pure client-side achievement & milestone engine using IST local calendar boundaries.
- * Zero extra Firestore reads — runs deterministically over already-loaded `workLogs`.
+ * Pure client-side achievement & milestone engine using strict IST (Asia/Kolkata) recurring cycles:
+ * - Daily badges evaluate ONLY todayIstIso (reset daily 12:00 AM IST).
+ * - Weekly badges (including Zero-Rework Week) evaluate ONLY current ISO week Mon–Sun (reset Monday 12:00 AM IST).
+ * - Monthly badges evaluate ONLY current calendar month (reset 1st of month 12:00 AM IST).
+ * - All-Time badges (First Hour Shipped, 7-Day Iron Streak) remain permanently unlocked once achieved.
+ * - Recurring badges also track `timesEarned` across all historical logs.
  */
 export function calculateAchievements(
   logs: WorkLog[],
@@ -117,17 +155,19 @@ export function calculateAchievements(
   let totalLoggedSeconds = 0;
 
   // Sort chronologically ascending to find unlock dates cleanly
-  const chronological = [...logs].sort((a, b) =>
-    a.date !== b.date ? a.date.localeCompare(b.date) : a.createdAt - b.createdAt
-  );
+  const chronological = [...logs]
+    .filter((l) => Boolean(l && typeof l.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(l.date)))
+    .sort((a, b) =>
+      a.date !== b.date ? a.date.localeCompare(b.date) : (a.createdAt || 0) - (b.createdAt || 0)
+    );
 
   for (const log of chronological) {
-    const secs = Math.max(0, log.totalDurationSeconds || 0);
-    const eps = log.episodes?.length || 0;
+    const secs = safeSeconds(log.totalDurationSeconds);
+    const eps = Array.isArray(log.episodes) ? log.episodes.length : 0;
     const rework = countWorkUnits(log.corrections) + countWorkUnits(log.extraCorrections);
     totalLoggedSeconds += secs;
 
-    // Daily bucket
+    // Daily bucket (YYYY-MM-DD)
     const dayKey = log.date;
     const dPrev = dailyMap.get(dayKey) ?? {
       key: dayKey,
@@ -141,8 +181,8 @@ export function calculateAchievements(
     dPrev.reworkUnits += rework;
     dailyMap.set(dayKey, dPrev);
 
-    // Weekly bucket (Sun-Sat)
-    const weekKey = getWeekStartIso(log.date);
+    // Weekly bucket (Strict ISO Mon–Sun)
+    const weekKey = getIsoWeekStartIso(log.date);
     const wPrev = weeklyMap.get(weekKey) ?? {
       key: weekKey,
       totalSeconds: 0,
@@ -172,48 +212,64 @@ export function calculateAchievements(
     monthlyMap.set(monthKey, mPrev);
   }
 
-  const currentWeekKey = getWeekStartIso(todayIstIso);
+  const currentIsoWeekKey = getIsoWeekStartIso(todayIstIso);
   const currentMonthKey = todayIstIso.slice(0, 7);
 
-  const todaySeconds = dailyMap.get(todayIstIso)?.totalSeconds ?? 0;
-  const thisWeekSeconds = weeklyMap.get(currentWeekKey)?.totalSeconds ?? 0;
-  const thisMonthSeconds = monthlyMap.get(currentMonthKey)?.totalSeconds ?? 0;
+  const todayBucket = dailyMap.get(todayIstIso);
+  const currentWeekBucket = weeklyMap.get(currentIsoWeekKey);
+  const currentMonthBucket = monthlyMap.get(currentMonthKey);
 
-  // Helper to evaluate a threshold across period buckets
-  const evalBucketThreshold = (
+  const todaySeconds = todayBucket?.totalSeconds ?? 0;
+  const thisWeekSeconds = currentWeekBucket?.totalSeconds ?? 0;
+  const thisMonthSeconds = currentMonthBucket?.totalSeconds ?? 0;
+
+  // Evaluates active period ONLY for unlock/progress, while counting historical `timesEarned`
+  const evalRecurringTimeBucket = (
     map: Map<string, PeriodBucket>,
+    activeBucket: PeriodBucket | undefined,
     targetSeconds: number
-  ): { unlocked: boolean; unlockedDate: string | null; bestSeconds: number } => {
-    let bestSeconds = 0;
-    let latestUnlockDate: string | null = null;
+  ): {
+    unlocked: boolean;
+    unlockedDate: string | null;
+    lastEarnedDate: string | null;
+    timesEarned: number;
+    activeSeconds: number;
+  } => {
+    const activeSeconds = activeBucket?.totalSeconds ?? 0;
+    const unlocked = activeSeconds >= targetSeconds;
+    const unlockedDate = unlocked && activeBucket ? activeBucket.latestDate : null;
+
+    let timesEarned = 0;
+    let lastEarnedDate: string | null = null;
     for (const bucket of map.values()) {
-      if (bucket.totalSeconds > bestSeconds) {
-        bestSeconds = bucket.totalSeconds;
-      }
       if (bucket.totalSeconds >= targetSeconds) {
-        if (!latestUnlockDate || bucket.latestDate > latestUnlockDate) {
-          latestUnlockDate = bucket.latestDate;
+        timesEarned += 1;
+        if (!lastEarnedDate || bucket.latestDate > lastEarnedDate) {
+          lastEarnedDate = bucket.latestDate;
         }
       }
     }
+
     return {
-      unlocked: latestUnlockDate !== null,
-      unlockedDate: latestUnlockDate,
-      bestSeconds,
+      unlocked,
+      unlockedDate,
+      lastEarnedDate,
+      timesEarned,
+      activeSeconds,
     };
   };
 
-  // All-time First Hour unlock date
+  // All-time First Hour Shipped (permanent)
   let cumulativeSecs = 0;
   let firstHourUnlockDate: string | null = null;
   for (const log of chronological) {
-    cumulativeSecs += Math.max(0, log.totalDurationSeconds || 0);
+    cumulativeSecs += safeSeconds(log.totalDurationSeconds);
     if (!firstHourUnlockDate && cumulativeSecs >= 3600) {
       firstHourUnlockDate = log.date;
     }
   }
 
-  // 7-Day Iron Streak
+  // All-time 7-Day Iron Streak (permanent)
   const longestStreak = calculateLongestStreak(chronological);
   let sevenDayUnlockDate: string | null = null;
   if (longestStreak >= 7) {
@@ -224,7 +280,7 @@ export function calculateAchievements(
     for (let i = 1; i < uniqueDates.length; i += 1) {
       if (uniqueDates[i] === shiftIsoDays(uniqueDates[i - 1], 1)) {
         run += 1;
-        if (run >= 7) {
+        if (run >= 7 && !sevenDayUnlockDate) {
           sevenDayUnlockDate = uniqueDates[i];
         }
       } else {
@@ -233,148 +289,180 @@ export function calculateAchievements(
     }
   }
 
-  // Zero-Rework Week: 5+ logged episodes in a single calendar week with 0 corrections/extraCorrections
-  let bestCleanWeekEps = 0;
-  let zeroReworkUnlockDate: string | null = null;
+  // Zero-Rework Week: Strict ISO Mon–Sun recurring cycle (5+ eps in current ISO week with 0 rework)
+  const currentWeekCleanEps =
+    currentWeekBucket && currentWeekBucket.reworkUnits === 0
+      ? currentWeekBucket.episodeCount
+      : 0;
+  const zeroReworkUnlocked = currentWeekCleanEps >= 5;
+  const zeroReworkUnlockedDate =
+    zeroReworkUnlocked && currentWeekBucket ? currentWeekBucket.latestDate : null;
+
+  let zeroReworkTimesEarned = 0;
+  let zeroReworkLastEarnedDate: string | null = null;
   for (const week of weeklyMap.values()) {
-    if (week.reworkUnits === 0) {
-      if (week.episodeCount > bestCleanWeekEps) {
-        bestCleanWeekEps = week.episodeCount;
-      }
-      if (week.episodeCount >= 5) {
-        if (!zeroReworkUnlockDate || week.latestDate > zeroReworkUnlockDate) {
-          zeroReworkUnlockDate = week.latestDate;
-        }
+    if (week.reworkUnits === 0 && week.episodeCount >= 5) {
+      zeroReworkTimesEarned += 1;
+      if (!zeroReworkLastEarnedDate || week.latestDate > zeroReworkLastEarnedDate) {
+        zeroReworkLastEarnedDate = week.latestDate;
       }
     }
   }
 
-  const makeTimeBadge = (
-    id: string,
+  const makeRecurringTimeBadge = (
+    id: AchievementBadgeId,
     title: string,
     description: string,
     category: AchievementCategory,
+    resetCycle: AchievementResetCycle,
     iconKey: AchievementBadge['iconKey'],
     targetMinutes: number,
-    map: Map<string, PeriodBucket>
+    map: Map<string, PeriodBucket>,
+    activeBucket: PeriodBucket | undefined
   ): AchievementBadge => {
     const targetSeconds = targetMinutes * 60;
-    const res = evalBucketThreshold(map, targetSeconds);
-    const current = res.unlocked ? Math.max(targetSeconds, res.bestSeconds) : res.bestSeconds;
+    const res = evalRecurringTimeBucket(map, activeBucket, targetSeconds);
     return {
       id,
       title,
       description,
       category,
+      resetCycle,
       iconKey,
       unlocked: res.unlocked,
       unlockedDate: res.unlockedDate,
-      currentValue: current,
+      lastEarnedDate: res.lastEarnedDate,
+      timesEarned: res.timesEarned,
+      currentValue: res.activeSeconds,
       targetValue: targetSeconds,
       unit: 'seconds',
-      progressPercent: clampPct(current, targetSeconds),
-      progressLabel: `${formatMilestoneMinutesClock(Math.min(current, targetSeconds))} / ${formatMilestoneMinutesClock(targetSeconds)}`,
+      progressPercent: clampPct(res.activeSeconds, targetSeconds),
+      progressLabel: `${formatMilestoneMinutesClock(
+        Math.min(res.activeSeconds, targetSeconds)
+      )} / ${formatMilestoneMinutesClock(targetSeconds)}`,
     };
   };
 
   const dailyBadges: AchievementBadge[] = [
-    makeTimeBadge(
+    makeRecurringTimeBadge(
       'daily-warmup',
       'Daily Warmup',
-      'Log 5+ minutes of video in a single day',
+      'Log 5+ minutes today (resets 12 AM IST)',
+      'daily',
       'daily',
       'flame',
       5,
-      dailyMap
+      dailyMap,
+      todayBucket
     ),
-    makeTimeBadge(
+    makeRecurringTimeBadge(
       'daily-sprinter',
       'Daily Sprinter',
-      'Log 15+ minutes of video in a single day',
+      'Log 15+ minutes today (resets 12 AM IST)',
+      'daily',
       'daily',
       'zap',
       15,
-      dailyMap
+      dailyMap,
+      todayBucket
     ),
-    makeTimeBadge(
+    makeRecurringTimeBadge(
       'studio-marathon',
       'Studio Marathon',
-      'Log 30+ minutes of video in a single day',
+      'Log 30+ minutes today (resets 12 AM IST)',
+      'daily',
       'daily',
       'trophy',
       30,
-      dailyMap
+      dailyMap,
+      todayBucket
     ),
   ];
 
   const weeklyBadges: AchievementBadge[] = [
-    makeTimeBadge(
+    makeRecurringTimeBadge(
       'weekly-rhythm',
       'Weekly Rhythm',
-      'Produce 30+ minutes in a calendar week',
+      'Produce 30+ mins this week (Mon–Sun IST)',
+      'weekly',
       'weekly',
       'calendar',
       30,
-      weeklyMap
+      weeklyMap,
+      currentWeekBucket
     ),
-    makeTimeBadge(
+    makeRecurringTimeBadge(
       'weekly-60m-club',
       'Weekly 60m Club',
-      'Produce 60+ minutes in a calendar week',
+      'Produce 60+ mins this week (Mon–Sun IST)',
+      'weekly',
       'weekly',
       'award',
       60,
-      weeklyMap
+      weeklyMap,
+      currentWeekBucket
     ),
-    makeTimeBadge(
+    makeRecurringTimeBadge(
       'weekly-powerhouse',
       'Weekly Powerhouse',
-      'Produce 120+ minutes in a calendar week',
+      'Produce 120+ mins this week (Mon–Sun IST)',
+      'weekly',
       'weekly',
       'rocket',
       120,
-      weeklyMap
+      weeklyMap,
+      currentWeekBucket
     ),
   ];
 
   const monthlyBadges: AchievementBadge[] = [
-    makeTimeBadge(
+    makeRecurringTimeBadge(
       'monthly-builder',
       'Monthly Builder',
-      'Ship 120+ minutes in a calendar month',
+      'Ship 120+ mins this month (resets 1st IST)',
+      'monthly',
       'monthly',
       'star',
       120,
-      monthlyMap
+      monthlyMap,
+      currentMonthBucket
     ),
-    makeTimeBadge(
+    makeRecurringTimeBadge(
       'monthly-pro',
       'Monthly Pro',
-      'Ship 300+ minutes in a calendar month',
+      'Ship 300+ mins this month (resets 1st IST)',
+      'monthly',
       'monthly',
       'sparkles',
       300,
-      monthlyMap
+      monthlyMap,
+      currentMonthBucket
     ),
-    makeTimeBadge(
+    makeRecurringTimeBadge(
       'monthly-legend',
       'Monthly Legend',
-      'Ship 600+ minutes in a calendar month',
+      'Ship 600+ mins this month (resets 1st IST)',
+      'monthly',
       'monthly',
       'crown',
       600,
-      monthlyMap
+      monthlyMap,
+      currentMonthBucket
     ),
   ];
 
+  const firstHourUnlocked = totalLoggedSeconds >= 3600;
   const firstHourBadge: AchievementBadge = {
     id: 'first-hour-shipped',
     title: 'First Hour Shipped',
     description: 'Reach 60+ total logged minutes all-time',
     category: 'all_time',
+    resetCycle: 'all_time',
     iconKey: 'clock',
-    unlocked: totalLoggedSeconds >= 3600,
+    unlocked: firstHourUnlocked,
     unlockedDate: firstHourUnlockDate,
+    lastEarnedDate: firstHourUnlockDate,
+    timesEarned: firstHourUnlocked ? 1 : 0,
     currentValue: totalLoggedSeconds,
     targetValue: 3600,
     unit: 'seconds',
@@ -382,14 +470,18 @@ export function calculateAchievements(
     progressLabel: `${formatMilestoneMinutesClock(Math.min(totalLoggedSeconds, 3600))} / 60:00`,
   };
 
+  const ironStreakUnlocked = longestStreak >= 7;
   const ironStreakBadge: AchievementBadge = {
     id: 'seven-day-iron-streak',
     title: '7-Day Iron Streak',
-    description: 'Log episodes for 7 consecutive days',
+    description: 'Log episodes for 7 consecutive days all-time',
     category: 'all_time',
+    resetCycle: 'all_time',
     iconKey: 'shield',
-    unlocked: longestStreak >= 7,
+    unlocked: ironStreakUnlocked,
     unlockedDate: sevenDayUnlockDate,
+    lastEarnedDate: sevenDayUnlockDate,
+    timesEarned: ironStreakUnlocked ? 1 : 0,
     currentValue: longestStreak,
     targetValue: 7,
     unit: 'days',
@@ -400,16 +492,19 @@ export function calculateAchievements(
   const zeroReworkBadge: AchievementBadge = {
     id: 'zero-rework-week',
     title: 'Zero-Rework Week',
-    description: '5+ episodes in a week with zero corrections',
+    description: '5+ episodes this week (Mon–Sun IST) with 0 corrections',
     category: 'all_time',
+    resetCycle: 'weekly',
     iconKey: 'check',
-    unlocked: zeroReworkUnlockDate !== null,
-    unlockedDate: zeroReworkUnlockDate,
-    currentValue: bestCleanWeekEps,
+    unlocked: zeroReworkUnlocked,
+    unlockedDate: zeroReworkUnlockedDate,
+    lastEarnedDate: zeroReworkLastEarnedDate,
+    timesEarned: zeroReworkTimesEarned,
+    currentValue: currentWeekCleanEps,
     targetValue: 5,
     unit: 'episodes',
-    progressPercent: clampPct(bestCleanWeekEps, 5),
-    progressLabel: `${Math.min(bestCleanWeekEps, 5)} / 5 clean eps`,
+    progressPercent: clampPct(currentWeekCleanEps, 5),
+    progressLabel: `${Math.min(currentWeekCleanEps, 5)} / 5 clean eps`,
   };
 
   const allTimeBadges: AchievementBadge[] = [
@@ -426,6 +521,8 @@ export function calculateAchievements(
   ];
 
   const unlockedBadges = badges.filter((b) => b.unlocked);
+  const lifetimeEarnedCount = badges.filter((b) => b.unlocked || b.timesEarned > 0).length;
+
   const recentUnlocked = [...unlockedBadges]
     .sort((a, b) => {
       const dateCmp = (b.unlockedDate ?? '').localeCompare(a.unlockedDate ?? '');
@@ -434,7 +531,6 @@ export function calculateAchievements(
     })
     .slice(0, 4);
 
-  // Pick the most motivating Next Milestone Progress Bar target
   const nextMilestone = resolveNextMilestone(
     badges,
     todaySeconds,
@@ -454,7 +550,7 @@ export function calculateAchievements(
     totalCount: badges.length,
     recentUnlocked,
     totalLoggedSeconds,
-    creatorTier: resolveCreatorTier(totalLoggedSeconds, unlockedBadges.length),
+    creatorTier: resolveCreatorTier(totalLoggedSeconds, lifetimeEarnedCount),
     nextMilestone,
   };
 }
@@ -476,20 +572,19 @@ function resolveNextMilestone(
     };
   }
 
-  // Evaluate live current-period progress for each locked badge so the bar feels alive
   const scored = locked.map((badge, orderIdx) => {
     let liveValue = badge.currentValue;
     let suffix = '';
 
-    if (badge.category === 'daily') {
-      liveValue = todaySeconds > 0 ? todaySeconds : badge.currentValue;
-      suffix = todaySeconds > 0 ? 'today' : 'best day';
-    } else if (badge.category === 'weekly') {
-      liveValue = thisWeekSeconds > 0 ? thisWeekSeconds : badge.currentValue;
-      suffix = thisWeekSeconds > 0 ? 'this week' : 'best week';
-    } else if (badge.category === 'monthly') {
-      liveValue = thisMonthSeconds > 0 ? thisMonthSeconds : badge.currentValue;
-      suffix = thisMonthSeconds > 0 ? 'this month' : 'best month';
+    if (badge.resetCycle === 'daily') {
+      liveValue = todaySeconds;
+      suffix = 'today';
+    } else if (badge.resetCycle === 'weekly' && badge.unit === 'seconds') {
+      liveValue = thisWeekSeconds;
+      suffix = 'this week';
+    } else if (badge.resetCycle === 'monthly') {
+      liveValue = thisMonthSeconds;
+      suffix = 'this month';
     } else if (badge.unit === 'seconds') {
       suffix = 'all-time';
     }
@@ -498,7 +593,6 @@ function resolveNextMilestone(
     return { badge, liveValue, suffix, pct, orderIdx };
   });
 
-  // Prefer the locked badge with highest live progress (or earliest natural tier when tied)
   scored.sort((a, b) => {
     if (b.pct !== a.pct) return b.pct - a.pct;
     return a.orderIdx - b.orderIdx;
@@ -518,7 +612,7 @@ function resolveNextMilestone(
     headline = `${progressText} streak → ${best.badge.title}`;
   } else {
     progressText = `${best.liveValue} / ${best.badge.targetValue} clean eps`;
-    headline = `${progressText} in a week → ${best.badge.title}`;
+    headline = `${progressText} this week → ${best.badge.title}`;
   }
 
   return {
@@ -531,5 +625,5 @@ function resolveNextMilestone(
 }
 
 export function formatTotalLoggedCompact(totalSeconds: number): string {
-  return formatDurationClock(totalSeconds);
+  return formatDurationClock(safeSeconds(totalSeconds));
 }

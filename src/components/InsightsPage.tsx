@@ -312,7 +312,7 @@ const PlatformBreakdownCard = React.memo<{
 
 PlatformBreakdownCard.displayName = 'PlatformBreakdownCard';
 
-export const InsightsPage: React.FC<InsightsPageProps> = ({
+export const InsightsPage: React.FC<InsightsPageProps> = React.memo(({
   logs,
   settings,
   todayIso,
@@ -876,4 +876,6 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
       )}
     </div>
   );
-};
+});
+
+InsightsPage.displayName = 'InsightsPage';

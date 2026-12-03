@@ -1,6 +1,3 @@
-import * as XLSX from 'xlsx';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import type {
   ExportFilterConfig,
   UserProfileSettings,
@@ -22,12 +19,22 @@ import {
 function triggerDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  let scheduledRevoke = false;
+  try {
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    scheduledRevoke = true;
+  } finally {
+    if (link.parentNode) {
+      link.parentNode.removeChild(link);
+    }
+    if (!scheduledRevoke) {
+      URL.revokeObjectURL(url);
+    }
+  }
 }
 
 function escapeCsvCell(value: string | number): string {
@@ -79,11 +86,12 @@ export function exportLogsToCsv(logs: WorkLog[], config: ExportFilterConfig): st
   return filename;
 }
 
-export function exportLogsToExcel(
+export async function exportLogsToExcel(
   logs: WorkLog[],
   config: ExportFilterConfig,
   todayIso: string
-): string {
+): Promise<string> {
+  const XLSX = await import('xlsx');
   const filename = buildExportFilename(config, 'xlsx');
   const scope = describeExportScope(config, todayIso);
   const workbook = XLSX.utils.book_new();
@@ -176,12 +184,16 @@ export function exportLogsToExcel(
   return filename;
 }
 
-export function exportLogsToPdf(
+export async function exportLogsToPdf(
   logs: WorkLog[],
   settings: UserProfileSettings,
   config: ExportFilterConfig,
   todayIso: string
-): string {
+): Promise<string> {
+  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
   const filename = buildExportFilename(config, 'pdf');
   const scope = describeExportScope(config, todayIso);
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });

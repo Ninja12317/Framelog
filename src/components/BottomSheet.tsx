@@ -10,6 +10,9 @@ interface BottomSheetProps {
   title: string;
   subtitle?: string;
   maxWidthClass?: string;
+  zIndexClass?: string;
+  disableEscapeClose?: boolean;
+  noBackdropBlur?: boolean;
   testId?: string;
   children: React.ReactNode;
 }
@@ -28,6 +31,9 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   title,
   subtitle,
   maxWidthClass = 'md:max-w-xl',
+  zIndexClass = 'z-[55]',
+  disableEscapeClose = false,
+  noBackdropBlur = false,
   testId = 'bottom-sheet',
   children,
 }) => {
@@ -84,7 +90,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     document.body.style.overflow = 'hidden';
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !disableEscapeClose) {
         e.stopPropagation();
         onClose();
       }
@@ -99,7 +105,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         closeTimerRef.current = null;
       }
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, disableEscapeClose]);
 
   useEffect(() => {
     if (isOpen) {
@@ -117,9 +123,12 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     if (!isMobileViewport()) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
 
-    // Ignore drags initiated directly on inputs/textareas/selects inside the body
+    // Ignore drags initiated directly on inputs/textareas/selects or 3D interactive stages inside the body
     const target = e.target as Element | null;
-    if (!fromHandle && target?.closest('input, textarea, select, button, a')) {
+    if (
+      !fromHandle &&
+      target?.closest('input, textarea, select, button, a, [data-no-sheet-drag="true"]')
+    ) {
       return;
     }
 
@@ -271,9 +280,9 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
           onClose();
         }
       }}
-      className={`fixed inset-0 z-[55] flex items-end md:items-center justify-center bg-black/68 backdrop-blur-[3px] md:p-4 ${
-        isReducedMotion ? '' : 'animate-sheet-backdrop'
-      }`}
+      className={`fixed inset-0 ${zIndexClass} flex items-end md:items-center justify-center ${
+        noBackdropBlur ? 'bg-black/72' : 'bg-black/68 backdrop-blur-[3px]'
+      } md:p-4 ${isReducedMotion ? '' : 'animate-sheet-backdrop'}`}
     >
       <div
         ref={sheetRef}

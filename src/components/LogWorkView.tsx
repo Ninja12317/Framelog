@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -45,7 +45,10 @@ import {
 import type { ParsedVideoClipResult } from '../utils/videoMetadataReader';
 import { useMotionPreference } from '../hooks/useMotionPreference';
 import { SparkAccent } from './BrandIcons';
-import { FastInputSheet } from './FastInputSheet';
+
+const loadFastInputSheet = () =>
+  import('./FastInputSheet').then((m) => ({ default: m.FastInputSheet }));
+const LazyFastInputSheet = lazy(loadFastInputSheet);
 
 export interface ToastAction {
   label: string;
@@ -133,6 +136,7 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
   const firstMinInputRef = useRef<HTMLInputElement | null>(null);
   const flashTimerRef = useRef<number | null>(null);
   const celebrationTimerRef = useRef<number | null>(null);
+  const dropdownBlurTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
@@ -142,8 +146,29 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
       if (celebrationTimerRef.current) {
         window.clearTimeout(celebrationTimerRef.current);
       }
+      if (dropdownBlurTimerRef.current) {
+        window.clearTimeout(dropdownBlurTimerRef.current);
+      }
     };
   }, []);
+
+  // Quietly prefetch FastInputSheet chunk on idle when logging new work
+  useEffect(() => {
+    if (editingLog || inSheet) return;
+    const prefetch = () => {
+      void loadFastInputSheet();
+    };
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const id = win.requestIdleCallback(prefetch, { timeout: 1800 });
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(prefetch, 700);
+    return () => window.clearTimeout(timer);
+  }, [editingLog, inSheet]);
 
   useEffect(() => {
     if (editingLog) {
@@ -756,7 +781,13 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
               value={show}
               onFocus={() => setShowDropdownOpen(true)}
               onBlur={() => {
-                window.setTimeout(() => setShowDropdownOpen(false), 150);
+                if (dropdownBlurTimerRef.current) {
+                  window.clearTimeout(dropdownBlurTimerRef.current);
+                }
+                dropdownBlurTimerRef.current = window.setTimeout(() => {
+                  setShowDropdownOpen(false);
+                  dropdownBlurTimerRef.current = null;
+                }, 150);
               }}
               onChange={(e) => {
                 setShow(e.target.value);
@@ -1259,21 +1290,23 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
         </div>
       </form>
 
-      {/* Fast Input Draggable Bottom Sheet */}
-      {!editingLog && !inSheet && (
-        <FastInputSheet
-          isOpen={fastInputOpen}
-          onClose={() => setFastInputOpen(false)}
-          logs={logs}
-          brands={brands}
-          todayIso={todayIso}
-          recentShowChips={recentShowChips}
-          cloneSetupSource={cloneSetupSource}
-          onSelectQuickFillChip={handleSelectQuickFillChip}
-          onCloneSetup={handleCloneSetup}
-          onApplyVideoClips={handleApplyVideoClips}
-          onApplyParsedText={handleApplyParsedText}
-        />
+      {/* Fast Input Draggable Bottom Sheet (Lazy-loaded) */}
+      {!editingLog && !inSheet && fastInputOpen && (
+        <Suspense fallback={null}>
+          <LazyFastInputSheet
+            isOpen={fastInputOpen}
+            onClose={() => setFastInputOpen(false)}
+            logs={logs}
+            brands={brands}
+            todayIso={todayIso}
+            recentShowChips={recentShowChips}
+            cloneSetupSource={cloneSetupSource}
+            onSelectQuickFillChip={handleSelectQuickFillChip}
+            onCloneSetup={handleCloneSetup}
+            onApplyVideoClips={handleApplyVideoClips}
+            onApplyParsedText={handleApplyParsedText}
+          />
+        </Suspense>
       )}
     </div>
   );

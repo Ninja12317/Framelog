@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -61,6 +61,17 @@ export const InvoiceGeneratorSheet: React.FC<InvoiceGeneratorSheetProps> = ({
   const [invoiceNumber, setInvoiceNumber] = useState(() => generateInvoiceNumber(todayIso));
   const [paymentNote, setPaymentNote] = useState(rateConfig.upiOrPaymentNote || '');
   const [copiedWa, setCopiedWa] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState<'pdf' | 'xlsx' | 'csv' | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (isOpen) {
@@ -141,22 +152,44 @@ export const InvoiceGeneratorSheet: React.FC<InvoiceGeneratorSheetProps> = ({
     }
   };
 
-  const handleExportPdf = () => {
-    persistNoteIfChanged();
-    const filename = exportInvoicePdf(invoiceData);
-    onNotify(`Downloaded ${filename}`);
+  const handleExportPdf = async () => {
+    if (exportingFormat) return;
+    setExportingFormat('pdf');
+    try {
+      persistNoteIfChanged();
+      const filename = await exportInvoicePdf(invoiceData);
+      onNotify(`Downloaded ${filename}`);
+    } catch {
+      onNotify('Could not generate PDF invoice right now.');
+    } finally {
+      setExportingFormat(null);
+    }
   };
 
-  const handleExportExcel = () => {
-    persistNoteIfChanged();
-    const filename = exportInvoiceExcel(invoiceData);
-    onNotify(`Downloaded ${filename}`);
+  const handleExportExcel = async () => {
+    if (exportingFormat) return;
+    setExportingFormat('xlsx');
+    try {
+      persistNoteIfChanged();
+      const filename = await exportInvoiceExcel(invoiceData);
+      onNotify(`Downloaded ${filename}`);
+    } catch {
+      onNotify('Could not generate Excel invoice right now.');
+    } finally {
+      setExportingFormat(null);
+    }
   };
 
   const handleExportCsv = () => {
-    persistNoteIfChanged();
-    const filename = exportInvoiceCsv(invoiceData);
-    onNotify(`Downloaded ${filename}`);
+    if (exportingFormat) return;
+    setExportingFormat('csv');
+    try {
+      persistNoteIfChanged();
+      const filename = exportInvoiceCsv(invoiceData);
+      onNotify(`Downloaded ${filename}`);
+    } finally {
+      setExportingFormat(null);
+    }
   };
 
   const handleCopyWhatsApp = async () => {
@@ -166,7 +199,13 @@ export const InvoiceGeneratorSheet: React.FC<InvoiceGeneratorSheetProps> = ({
     if (copied) {
       setCopiedWa(true);
       onNotify('WhatsApp invoice summary copied!');
-      window.setTimeout(() => setCopiedWa(false), 2000);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
+        setCopiedWa(false);
+        copiedTimerRef.current = null;
+      }, 2000);
     } else {
       onNotify('Could not copy invoice summary right now.');
     }
@@ -443,28 +482,28 @@ export const InvoiceGeneratorSheet: React.FC<InvoiceGeneratorSheetProps> = ({
           <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
-              onClick={handleExportPdf}
-              disabled={invoiceData.items.length === 0}
+              onClick={() => void handleExportPdf()}
+              disabled={invoiceData.items.length === 0 || exportingFormat !== null}
               className="h-12 px-4 rounded-full bg-[#E5F73B] hover:bg-[#D8EB2B] text-[#09090B] font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-40"
             >
               <FileText className="w-4 h-4" aria-hidden="true" />
-              <span>PDF Invoice</span>
+              <span>{exportingFormat === 'pdf' ? 'Building PDF...' : 'PDF Invoice'}</span>
             </button>
 
             <button
               type="button"
-              onClick={handleExportExcel}
-              disabled={invoiceData.items.length === 0}
+              onClick={() => void handleExportExcel()}
+              disabled={invoiceData.items.length === 0 || exportingFormat !== null}
               className="h-12 px-4 rounded-full bg-[#111114] dark:bg-[#1E1E26] hover:bg-zinc-800 dark:hover:bg-[#272732] text-white border border-zinc-800 dark:border-white/10 font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-40"
             >
               <FileSpreadsheet className="w-4 h-4 text-[#E5F73B]" aria-hidden="true" />
-              <span>Excel (.xlsx)</span>
+              <span>{exportingFormat === 'xlsx' ? 'Building Excel...' : 'Excel (.xlsx)'}</span>
             </button>
 
             <button
               type="button"
               onClick={handleExportCsv}
-              disabled={invoiceData.items.length === 0}
+              disabled={invoiceData.items.length === 0 || exportingFormat !== null}
               className="h-11 px-4 rounded-full fl-nested hover:border-zinc-400 dark:hover:border-white/25 text-zinc-900 dark:text-zinc-100 font-bold text-xs inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-40"
             >
               <Table2 className="w-4 h-4 text-[#5F6E00] dark:text-[#E5F73B]" aria-hidden="true" />
