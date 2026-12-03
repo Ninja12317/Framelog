@@ -53,6 +53,7 @@ import { useMotionPreference } from '../hooks/useMotionPreference';
 import { PWAInstallAction } from './NavigationShell';
 import { BottomSheet } from './BottomSheet';
 import { BadgeEmblem } from './BadgeEmblem';
+import { CreatorTierBadge3D } from './CreatorTierBadge3D';
 
 const loadAchievementsSheet = () =>
   import('./AchievementsSheet').then((m) => ({ default: m.AchievementsSheet }));
@@ -102,6 +103,7 @@ interface ProfileTabProps {
   onOpenLandingPage: () => void;
   onReplayIntro: () => void;
   onOpenExportModal: (format: ExportFormat) => void;
+  onOpenWhatsNew: () => void;
   onResetAllLogs: () => Promise<void>;
   onSignOut: () => Promise<void>;
   onNotify: (message: string) => void;
@@ -126,6 +128,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   onOpenLandingPage,
   onReplayIntro,
   onOpenExportModal,
+  onOpenWhatsNew,
   onResetAllLogs,
   onSignOut,
   onNotify,
@@ -344,7 +347,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   };
 
   const menuItems: Array<{
-    id: Exclude<ProfileSubView, null | 'edit_profile'>;
+    id: Exclude<ProfileSubView, null | 'edit_profile'> | 'whats_new';
     title: string;
     subtitle: string;
     pill?: string;
@@ -386,6 +389,14 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
       subtitle: 'Theme, motion preference & PWA',
       pill: settings.theme === 'dark' ? 'Dark' : 'Light',
       icon: Palette,
+    },
+    {
+      id: 'whats_new',
+      title: "What's New",
+      subtitle: `Release highlights & ${APP_VERSION} upgrades`,
+      pill: APP_VERSION,
+      pillHighlight: true,
+      icon: Sparkles,
     },
     {
       id: 'account',
@@ -444,16 +455,19 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
           </div>
 
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-lg font-extrabold tracking-tight text-zinc-950 dark:text-white truncate">
-                {settings.displayName}
-              </h2>
-              <span className="px-2.5 py-0.5 rounded-full bg-[#E5F73B] text-[#09090B] font-mono text-[10px] font-extrabold uppercase tracking-wider shrink-0">
-                {achievements.creatorTier}
-              </span>
+            <h2 className="text-lg font-extrabold tracking-tight text-zinc-950 dark:text-white truncate">
+              {settings.displayName}
+            </h2>
+            <div className="mt-1.5">
+              <CreatorTierBadge3D
+                tierName={achievements.creatorTier}
+                totalLoggedSeconds={achievements.totalLoggedSeconds}
+                unlockedCount={achievements.unlockedCount}
+                totalBadgesCount={achievements.totalCount}
+              />
             </div>
             {effectiveEmail && (
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-2">
                 {effectiveEmail}
               </p>
             )}
@@ -546,7 +560,13 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
               key={item.id}
               type="button"
               data-testid={`profile-menu-${item.id}`}
-              onClick={() => setActiveSheet(item.id)}
+              onClick={() => {
+                if (item.id === 'whats_new') {
+                  onOpenWhatsNew();
+                  return;
+                }
+                setActiveSheet(item.id);
+              }}
               className="w-full px-3 sm:px-3.5 py-3.5 first:rounded-t-[20px] last:rounded-b-[20px] hover:bg-zinc-50 dark:hover:bg-white/[0.035] flex items-center justify-between gap-3 text-left transition-colors cursor-pointer group"
             >
               <div className="flex items-center gap-3 min-w-0 flex-1">

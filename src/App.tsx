@@ -59,6 +59,13 @@ import {
   WhatsAppPreviewSheet,
   type WhatsAppPreviewPayload,
 } from './components/WhatsAppPreviewSheet';
+import { WhatsNewSheet } from './components/WhatsNewSheet';
+import {
+  markReleaseVersionSeen,
+  readSeenReleaseVersion,
+  shouldAutoShowWhatsNew,
+  type ReleaseSlideAction,
+} from './constants/releaseNotes';
 
 const loadProfileTab = () =>
   import('./components/ProfileTab').then((m) => ({ default: m.ProfileTab }));
@@ -281,6 +288,8 @@ export default function App() {
   const [pendingDeleteLog, setPendingDeleteLog] = useState<WorkLog | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileInitialSubView, setProfileInitialSubView] = useState<ProfileSubView>(null);
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
+  const whatsNewAutoCheckedRef = useRef(false);
   const [rateConfig, setRateConfig] = useState<BillingRateConfig>(() => readStoredRateConfig());
   const [exportModal, setExportModal] = useState<{
     open: boolean;
@@ -318,6 +327,76 @@ export default function App() {
     const timer = window.setTimeout(prefetch, 1000);
     return () => window.clearTimeout(timer);
   }, [user, isDevPreviewDemo]);
+
+  // 1-time "What's New in FrameLog v2.0" auto-trigger (600ms after signed-in workspace mounts)
+  useEffect(() => {
+    const isSignedInWorkspace = Boolean(user || isDevPreviewDemo);
+    const isOverlayBlocked =
+      (authLoading && !isDevPreviewDemo) ||
+      showSplash ||
+      dataLoading ||
+      viewingLanding ||
+      viewingIntroOverlay;
+
+    if (!isSignedInWorkspace || isOverlayBlocked || whatsNewAutoCheckedRef.current) {
+      return;
+    }
+
+    const shouldShow = shouldAutoShowWhatsNew({
+      isSignedIn: true,
+      isOverlayBlocked: false,
+      storedVersion: readSeenReleaseVersion(),
+    });
+    if (!shouldShow) {
+      whatsNewAutoCheckedRef.current = true;
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      whatsNewAutoCheckedRef.current = true;
+      setWhatsNewOpen(true);
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [
+    user,
+    isDevPreviewDemo,
+    authLoading,
+    showSplash,
+    dataLoading,
+    viewingLanding,
+    viewingIntroOverlay,
+  ]);
+
+  const handleDismissWhatsNew = useCallback(() => {
+    markReleaseVersionSeen();
+    setWhatsNewOpen(false);
+  }, []);
+
+  const handleWhatsNewAction = useCallback((action: ReleaseSlideAction) => {
+    markReleaseVersionSeen();
+    setWhatsNewOpen(false);
+
+    if (action === 'log') {
+      setProfileOpen(false);
+      setProfileInitialSubView(null);
+      setActiveTab('log');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    if (action === 'wallet') {
+      setProfileInitialSubView('wallet');
+      setProfileOpen(true);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    if (action === 'achievements') {
+      setProfileInitialSubView('achievements');
+      setProfileOpen(true);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, []);
 
   const showToast = useCallback((message: string, action?: ToastAction) => {
     setToastState({ message, action });
@@ -1043,6 +1122,7 @@ export default function App() {
             swipeDisabled={
               profileOpen ||
               exportModal.open ||
+              whatsNewOpen ||
               Boolean(pendingDeleteLog) ||
               Boolean(editingLog) ||
               Boolean(whatsappPreview)
@@ -1079,6 +1159,7 @@ export default function App() {
                   onOpenLandingPage={handleOpenLandingPage}
                   onReplayIntro={handleReplayIntro}
                   onOpenExportModal={(fmt) => handleOpenExportModal(fmt, 'All')}
+                  onOpenWhatsNew={() => setWhatsNewOpen(true)}
                   onResetAllLogs={handleResetAllLogs}
                   onSignOut={handleSignOut}
                   onNotify={showToast}
@@ -1223,6 +1304,13 @@ export default function App() {
             preview={whatsappPreview}
             onClose={() => setWhatsappPreview(null)}
             onNotify={showToast}
+          />
+
+          {/* 1-Time Swipeable Bottom Sheet: What's New in FrameLog v2.0 */}
+          <WhatsNewSheet
+            isOpen={whatsNewOpen}
+            onClose={handleDismissWhatsNew}
+            onAction={handleWhatsNewAction}
           />
 
           <ForegroundPushToast
