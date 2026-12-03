@@ -54,6 +54,10 @@ import { PWAInstallAction } from './NavigationShell';
 import { BottomSheet } from './BottomSheet';
 import { BadgeEmblem } from './BadgeEmblem';
 import { CreatorTierBadge3D } from './CreatorTierBadge3D';
+import {
+  SecretVaultPreviewSheet,
+  VaultLockIcon,
+} from './SecretVaultPreviewSheet';
 
 const loadAchievementsSheet = () =>
   import('./AchievementsSheet').then((m) => ({ default: m.AchievementsSheet }));
@@ -71,6 +75,7 @@ export type ProfileSubView =
   | 'wallet'
   | 'invoice'
   | 'achievements'
+  | 'secret_vault'
   | 'notifications'
   | 'appearance'
   | 'account'
@@ -352,6 +357,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
     subtitle: string;
     pill?: string;
     pillHighlight?: boolean;
+    pillVoltOutline?: boolean;
     icon: React.FC<{ className?: string }>;
   }> = [
     {
@@ -375,6 +381,14 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
       pill: `${achievements.unlockedCount} / ${achievements.totalCount} Unlocked`,
       pillHighlight: achievements.unlockedCount > 0,
       icon: Award,
+    },
+    {
+      id: 'secret_vault',
+      title: 'Secret Vault',
+      subtitle: 'Encrypted clips, images & AI prompts',
+      pill: 'Coming Soon',
+      pillVoltOutline: true,
+      icon: VaultLockIcon,
     },
     {
       id: 'notifications',
@@ -589,6 +603,8 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                     className={`px-2 py-0.5 rounded-full font-mono text-[11px] font-bold tabular-nums whitespace-nowrap ${
                       item.pillHighlight
                         ? 'bg-[#E5F73B] text-[#09090B]'
+                        : item.pillVoltOutline
+                        ? 'bg-[#5F6E00]/10 dark:bg-[#E5F73B]/10 border border-[#5F6E00]/45 dark:border-[#E5F73B]/45 text-[#4E5A00] dark:text-[#E5F73B]'
                         : 'fl-nested text-zinc-700 dark:text-zinc-300'
                     }`}
                   >
@@ -613,6 +629,12 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
           <span>Built by Nihal Pawar</span>
         </span>
       </footer>
+
+      {/* Secret Vault — Coming Soon Preview Sheet */}
+      <SecretVaultPreviewSheet
+        isOpen={activeSheet === 'secret_vault'}
+        onClose={() => setActiveSheet(null)}
+      />
 
       {/* 1. Wallet & Earnings BottomSheet (Lazy-loaded) */}
       {activeSheet === 'wallet' && (
