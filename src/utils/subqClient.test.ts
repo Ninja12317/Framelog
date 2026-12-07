@@ -6,10 +6,12 @@ import {
   INSIGHTS_COACH_TTL_MS,
   formatCacheAgeLabel,
   normalizeSubqLogToParsedResult,
+  prepareAssistantMessagesForPayload,
   readAiAssistEnabled,
   readCachedInsightsCoach,
   writeAiAssistEnabled,
   writeCachedInsightsCoach,
+  type AssistantChatMessage,
 } from './subqClient';
 
 function installMockLocalStorage() {
@@ -109,4 +111,40 @@ test('Insights Coach cache respects userKey and 24-hour TTL', () => {
 
   assert.equal(formatCacheAgeLabel(baseTime, baseTime + 20 * 60 * 1000), 'Updated just now');
   assert.equal(formatCacheAgeLabel(baseTime, baseTime + 5 * 60 * 60 * 1000), 'Updated 5h ago');
+});
+
+test('prepareAssistantMessagesForPayload caps to 10 turns, filters errors, and strips older turn images', () => {
+  const messages: AssistantChatMessage[] = Array.from({ length: 12 }, (_, i) => ({
+    id: `m-${i}`,
+    role: i % 2 === 0 ? 'user' : 'assistant',
+    text: `Turn ${i}`,
+    imageDataUri: i % 2 === 0 ? `data:image/jpeg;base64,AAA${i}` : undefined,
+    createdAt: 1000 + i,
+  }));
+
+  messages.splice(5, 0, {
+    id: 'err-1',
+    role: 'assistant',
+    text: 'Network error',
+    createdAt: 1005,
+    isError: true,
+  });
+
+  // Ensure last message is a user message with an image
+  messages.push({
+    id: 'm-final',
+    role: 'user',
+    text: 'Check this latest screenshot',
+    imageDataUri: 'data:image/jpeg;base64,LATEST',
+    createdAt: 2000,
+  });
+
+  const payload = prepareAssistantMessagesForPayload(messages, 10);
+  assert.equal(payload.length, 10);
+  assert.equal(payload.some((m) => m.text === 'Network error'), false);
+
+  for (let i = 0; i < payload.length - 1; i += 1) {
+    assert.equal(payload[i].imageDataUri, undefined);
+  }
+  assert.equal(payload[payload.length - 1].imageDataUri, 'data:image/jpeg;base64,LATEST');
 });

@@ -37,7 +37,8 @@ import {
   formatReminderTime12h,
   resolveInitialTabFromSearch,
 } from './utils/reminderLogic';
-import { getYesterdayIstIso } from './utils/episodeUtils';
+import { getIstDateIso, getYesterdayIstIso } from './utils/episodeUtils';
+import { buildAssistantContextSnapshot } from './utils/assistantContext';
 import {
   normalizeBillingRateConfig,
   readStoredRateConfig,
@@ -60,6 +61,7 @@ import {
   type WhatsAppPreviewPayload,
 } from './components/WhatsAppPreviewSheet';
 import { WhatsNewSheet } from './components/WhatsNewSheet';
+import { FrameLogAssistantFAB } from './components/FrameLogAssistantFAB';
 import {
   markReleaseVersionSeen,
   readSeenReleaseVersion,
@@ -77,11 +79,16 @@ const loadTeamsComingSoonPage = () =>
   }));
 const loadExportModal = () =>
   import('./components/ExportModal').then((m) => ({ default: m.ExportModal }));
+const loadFrameLogAssistantSheet = () =>
+  import('./components/FrameLogAssistantSheet').then((m) => ({
+    default: m.FrameLogAssistantSheet,
+  }));
 
 const LazyProfileTab = lazy(loadProfileTab);
 const LazyInsightsPage = lazy(loadInsightsPage);
 const LazyTeamsComingSoonPage = lazy(loadTeamsComingSoonPage);
 const LazyExportModal = lazy(loadExportModal);
+const LazyFrameLogAssistantSheet = lazy(loadFrameLogAssistantSheet);
 
 const THEME_PREF_KEY = 'framelog_theme';
 const INTRO_SEEN_KEY = 'framelog_intro_seen';
@@ -291,6 +298,8 @@ export default function App() {
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const whatsNewAutoCheckedRef = useRef(false);
   const [rateConfig, setRateConfig] = useState<BillingRateConfig>(() => readStoredRateConfig());
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantMounted, setAssistantMounted] = useState(false);
   const [exportModal, setExportModal] = useState<{
     open: boolean;
     format: ExportFormat;
@@ -1034,6 +1043,8 @@ export default function App() {
   const handleSignOut = async () => {
     try {
       await logout();
+      setAssistantOpen(false);
+      setAssistantMounted(false);
       setPublicScreen('landing');
       setActiveTab('dashboard');
       showToast('Signed out.');
@@ -1059,6 +1070,35 @@ export default function App() {
   }
 
   const effectiveUser = user ?? (isDevPreviewDemo ? { uid: 'dev-preview', email: 'creator@framelog.app', photoURL: '' } : null);
+
+  const assistantContext = useMemo(
+    () =>
+      assistantMounted && effectiveUser
+        ? buildAssistantContextSnapshot({
+            logs,
+            settings,
+            rateConfig,
+            dailyStreak,
+            userEmail: effectiveUser.email ?? undefined,
+            todayIso: getIstDateIso(),
+          })
+        : null,
+    [assistantMounted, effectiveUser, logs, settings, rateConfig, dailyStreak]
+  );
+
+  const isAssistantFabVisible = Boolean(
+    effectiveUser &&
+      !showSplash &&
+      !dataLoading &&
+      !viewingLanding &&
+      !viewingIntroOverlay &&
+      !assistantOpen &&
+      !exportModal.open &&
+      !whatsNewOpen &&
+      !pendingDeleteLog &&
+      !editingLog &&
+      !whatsappPreview
+  );
 
   return (
     <>
@@ -1123,6 +1163,7 @@ export default function App() {
               profileOpen ||
               exportModal.open ||
               whatsNewOpen ||
+              assistantOpen ||
               Boolean(pendingDeleteLog) ||
               Boolean(editingLog) ||
               Boolean(whatsappPreview)
@@ -1326,6 +1367,25 @@ export default function App() {
             action={toastState?.action}
             onDismiss={() => setToastState(null)}
           />
+
+          <FrameLogAssistantFAB
+            visible={isAssistantFabVisible}
+            onOpen={() => {
+              setAssistantMounted(true);
+              setAssistantOpen(true);
+            }}
+          />
+
+          {assistantMounted && assistantContext && (
+            <Suspense fallback={null}>
+              <LazyFrameLogAssistantSheet
+                isOpen={assistantOpen}
+                onClose={() => setAssistantOpen(false)}
+                contextSnapshot={assistantContext}
+                onNotify={showToast}
+              />
+            </Suspense>
+          )}
         </>
       )}
     </>

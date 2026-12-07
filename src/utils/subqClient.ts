@@ -1,3 +1,4 @@
+import type { AssistantContextSnapshot } from './assistantContext';
 import { clampMinutes, clampSeconds } from './metrics';
 import type { ParsedEpisodeInput, ParsedWorkLogResult } from './quickTextParser';
 
@@ -6,6 +7,22 @@ export const AI_ASSIST_CHANGE_EVENT = 'framelog:ai-assist-change';
 export const INSIGHTS_COACH_CACHE_KEY = 'framelog_insights_coach_cache';
 export const INSIGHTS_COACH_TTL_MS = 24 * 60 * 60 * 1000;
 const SUBQ_TIMEOUT_MS = 20_000;
+const SUBQ_ASSISTANT_TIMEOUT_MS = 35_000;
+
+export interface AssistantChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  imageDataUri?: string;
+  createdAt: number;
+  isError?: boolean;
+}
+
+export interface AssistantChatApiMessage {
+  role: 'user' | 'assistant';
+  text: string;
+  imageDataUri?: string;
+}
 
 export type WhatsAppPolishTone = 'studio' | 'crisp' | 'billing';
 
@@ -315,14 +332,17 @@ async function getFirebaseIdToken(): Promise<string | null> {
   }
 }
 
-async function postSubqAi<T>(payload: Record<string, unknown>): Promise<T> {
+async function postSubqAi<T>(
+  payload: Record<string, unknown>,
+  timeoutMs: number = SUBQ_TIMEOUT_MS
+): Promise<T> {
   const token = await getFirebaseIdToken();
   if (!token) {
     throw new SubqActionError('Sign in to use AI Assist.', 401, true);
   }
 
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), SUBQ_TIMEOUT_MS);
+  const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const response = await fetch('/api/subq-ai', {
@@ -419,4 +439,49 @@ export async function polishWhatsAppWithAi(params: {
     throw new SubqActionError('AI Polish returned empty text.');
   }
   return res.text.trim();
+}
+
+/**
+ * Prepares the last `maxTurns` chat turns for `/api/subq-ai`, stripping heavy base64
+ * `imageDataUri` payloads from earlier turns while keeping any image on the active final user turn.
+ */
+export function prepareAssistantMessagesForPayload(
+  messages: AssistantChatMessage[],
+  maxTurns = 10
+): AssistantChatApiMessage[] {
+  const valid = messages.filter(
+    (m) => !m.isError && (m.text.trim().length > 0 || Boolean(m.imageDataUri))
+  );
+  const recent = valid.slice(-maxTurns);
+
+  return recent.map((m, idx) => {
+    const isLatestUserTurn = idx === recent.length - 1 && m.role === 'user';
+    const base: AssistantChatApiMessage = {
+      role: m.role,
+      text: m.text.trim(),
+    };
+    if (isLatestUserTurn && m.imageDataUri) {
+      base.imageDataUri = m.imageDataUri;
+    }
+    return base;
+  });
+}
+
+export async function sendAssistantChat(params: {
+  contextSnapshot: AssistantContextSnapshot;
+  messages: AssistantChatMessage[];
+}): Promise<string> {
+  const payloadMessages = prepareAssistantMessagesForPayload(params.messages, 10);
+  const res = await postSubqAi<{ reply: string }>(
+    {
+      action: 'assistant_chat',
+      contextSnapshot: params.contextSnapshot,
+      messages: payloadMessages,
+    },
+    SUBQ_ASSISTANT_TIMEOUT_MS
+  );
+  if (!res || typeof res.reply !== 'string' || !res.reply.trim()) {
+    throw new SubqActionError('AI Assistant returned an empty response.');
+  }
+  return res.reply.trim();
 }

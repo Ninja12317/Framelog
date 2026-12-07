@@ -15,7 +15,8 @@ type SubqAction =
   | 'screenshot_to_log'
   | 'smart_parse'
   | 'insights_coach'
-  | 'polish_whatsapp';
+  | 'polish_whatsapp'
+  | 'assistant_chat';
 
 type WhatsAppTone = 'studio' | 'crisp' | 'billing';
 
@@ -56,6 +57,8 @@ const SUBQ_API_URL = 'https://api.subq.ai/v1/chat/completions';
 const DEFAULT_SUBQ_MODEL = 'subq-savant-1.4';
 const MAX_BODY_BYTES = 5 * 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 18_500;
+const ASSISTANT_TIMEOUT_MS = 32_000;
+const BASE64_IMAGE_URI_REGEX = /^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
 
 function sendJson(res: VercelResponseLike, statusCode: number, payload: unknown): void {
   if (typeof res.status === 'function') {
@@ -383,14 +386,15 @@ function buildLogExtractionSystemPrompt(
 
 async function callSubqChatCompletion(
   apiKey: string,
-  messages: Array<{ role: 'system' | 'user'; content: unknown }>
+  messages: Array<{ role: 'system' | 'user' | 'assistant'; content: unknown }>,
+  timeoutMs = UPSTREAM_TIMEOUT_MS
 ): Promise<string> {
   const model = (process.env.SUBQ_MODEL || DEFAULT_SUBQ_MODEL).trim() || DEFAULT_SUBQ_MODEL;
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    // SubQ API requires omitting temperature and using reasoning_effort: 'low' (never 'none').
+    // SubQ Savant 1.4 requires omitting temperature, omitting max_tokens, and using reasoning_effort: 'low'.
     const response = await fetch(SUBQ_API_URL, {
       method: 'POST',
       headers: {
@@ -486,7 +490,8 @@ export default async function handler(
     action !== 'screenshot_to_log' &&
     action !== 'smart_parse' &&
     action !== 'insights_coach' &&
-    action !== 'polish_whatsapp'
+    action !== 'polish_whatsapp' &&
+    action !== 'assistant_chat'
   ) {
     sendJson(res, 400, { error: 'Unsupported or missing action.' });
     return;
@@ -495,7 +500,7 @@ export default async function handler(
   try {
     if (action === 'screenshot_to_log') {
       const imageDataUri = typeof body.imageDataUri === 'string' ? body.imageDataUri.trim() : '';
-      if (!/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(imageDataUri)) {
+      if (!BASE64_IMAGE_URI_REGEX.test(imageDataUri)) {
         sendJson(res, 400, { error: 'Valid imageDataUri (base64 image) is required.' });
         return;
       }
@@ -586,6 +591,93 @@ export default async function handler(
       const parsed = parseDefensivelyJson(content);
       const normalized = normalizeInsightsCoachOutput(parsed);
       sendJson(res, 200, normalized);
+      return;
+    }
+
+    if (action === 'assistant_chat') {
+      const contextSnapshot = body.contextSnapshot;
+      if (!contextSnapshot || typeof contextSnapshot !== 'object' || Array.isArray(contextSnapshot)) {
+        sendJson(res, 400, { error: 'contextSnapshot object is required for assistant_chat.' });
+        return;
+      }
+
+      if (!Array.isArray(body.messages) || body.messages.length === 0) {
+        sendJson(res, 400, { error: 'messages array is required for assistant_chat.' });
+        return;
+      }
+
+      const recentTurns = body.messages.slice(-10);
+      const formattedMessages: Array<{ role: 'user' | 'assistant'; content: unknown }> = [];
+
+      for (const entry of recentTurns) {
+        if (!entry || typeof entry !== 'object') continue;
+        const msg = entry as { role?: unknown; text?: unknown; imageDataUri?: unknown };
+        const role = msg.role === 'user' || msg.role === 'assistant' ? msg.role : null;
+        if (!role) continue;
+
+        const text = typeof msg.text === 'string' ? msg.text.trim().slice(0, 4000) : '';
+        const imageDataUri =
+          role === 'user' && typeof msg.imageDataUri === 'string'
+            ? msg.imageDataUri.trim()
+            : '';
+
+        if (imageDataUri) {
+          if (!BASE64_IMAGE_URI_REGEX.test(imageDataUri)) {
+            sendJson(res, 400, {
+              error: 'Only base64 image data URIs are supported for attached images.',
+            });
+            return;
+          }
+          formattedMessages.push({
+            role: 'user',
+            content: [
+              {
+                type: 'text',
+                text: text || 'Analyze this image and help me with it.',
+              },
+              {
+                type: 'image_url',
+                image_url: { url: imageDataUri },
+              },
+            ],
+          });
+        } else if (text) {
+          formattedMessages.push({
+            role,
+            content: text,
+          });
+        }
+      }
+
+      if (formattedMessages.length === 0) {
+        sendJson(res, 400, { error: 'At least one non-empty message is required.' });
+        return;
+      }
+
+      const systemPrompt = [
+        'You are the FrameLog Studio Assistant helping an AI video episode producer directly inside FrameLog.',
+        'STRICT GROUNDING RULES:',
+        '- Ground every number, episode count, duration (MM:SS), date, streak, badge progress, efficiency %, and earnings figure strictly in the provided contextSnapshot JSON.',
+        '- Never invent fake episodes, dates, shows, or earnings. If logs or a Wallet rate are missing, state that clearly and tell the user exactly where in FrameLog to add them (e.g., Log tab or Profile -> Wallet & Earnings).',
+        '- Match the user language and style naturally across English and Hinglish.',
+        '- Keep replies concise, structured (short totals, crisp **bold** labels, clean bullet points, and ready-to-copy WhatsApp drafts when asked).',
+        '- Do NOT use emojis.',
+        '',
+        `LIVE USER CONTEXT SNAPSHOT:\n${JSON.stringify(contextSnapshot)}`,
+      ].join('\n');
+
+      const reply = await callSubqChatCompletion(
+        apiKey,
+        [{ role: 'system', content: systemPrompt }, ...formattedMessages],
+        ASSISTANT_TIMEOUT_MS
+      );
+
+      const cleanedReply = reply.trim();
+      if (!cleanedReply) {
+        throw new Error('AI Assistant returned an empty reply.');
+      }
+
+      sendJson(res, 200, { reply: cleanedReply });
       return;
     }
 
