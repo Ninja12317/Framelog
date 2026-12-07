@@ -282,7 +282,7 @@ export const FrameLogAssistantSheet: React.FC<FrameLogAssistantSheetProps> = ({
     triggerHaptic(8);
   };
 
-  const logCount = contextSnapshot.analytics.totalLogsCount;
+  const logCount = contextSnapshot?.analytics?.totalLogsCount ?? 0;
   const headerControls = (
     <div className="flex items-center gap-1.5">
       <span
@@ -358,7 +358,7 @@ export const FrameLogAssistantSheet: React.FC<FrameLogAssistantSheetProps> = ({
                 </span>
                 <div className="min-w-0">
                   <p className="text-sm font-bold text-zinc-950 dark:text-white">
-                    Ready when you are, {contextSnapshot.profile.displayName}
+                    Ready when you are, {contextSnapshot?.profile?.displayName || 'Creator'}
                   </p>
                   <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
                     Ask in English or Hinglish about your episodes, rework, earnings, badges, or attach a screenshot.

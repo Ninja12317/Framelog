@@ -95,3 +95,19 @@ test('buildAssistantContextSnapshot caps recentLogs at 150 newest entries and ha
   assert.equal(snapshot.wallet.rateConfigured, false);
   assert.equal(snapshot.wallet.thisMonthEarnings, null);
 });
+
+test('buildAssistantContextSnapshot handles null or undefined inputs safely without throwing', () => {
+  const snapshot = buildAssistantContextSnapshot({
+    logs: null,
+    settings: null,
+    rateConfig: null,
+    dailyStreak: Number.NaN,
+    todayIso: 'invalid-date',
+  });
+
+  assert.equal(snapshot.profile.displayName, 'Creator');
+  assert.equal(snapshot.profile.dailyStreak, 0);
+  assert.equal(snapshot.analytics.totalLogsCount, 0);
+  assert.equal(snapshot.recentLogs.length, 0);
+  assert.equal(snapshot.wallet.rateConfigured, false);
+});

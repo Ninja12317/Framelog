@@ -68,7 +68,7 @@ export const WhatsAppAiPolishButton: React.FC<WhatsAppAiPolishButtonProps> = ({
     };
   }, []);
 
-  if (!aiEnabled || !rawText.trim()) {
+  if (!aiEnabled || !(rawText ?? '').trim()) {
     return null;
   }
 

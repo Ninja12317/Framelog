@@ -1,10 +1,15 @@
-import type {
-  BillingRateConfig,
-  UserProfileSettings,
-  WorkLog,
+import {
+  DEFAULT_SETTINGS,
+  type BillingRateConfig,
+  type UserProfileSettings,
+  type WorkLog,
 } from '../types/workLog';
 import { calculateAchievements } from './achievements';
-import { calculateWalletSummary, formatCurrency } from './earningsUtils';
+import {
+  calculateWalletSummary,
+  formatCurrency,
+  normalizeBillingRateConfig,
+} from './earningsUtils';
 import { computeEfficiencyAnalytics } from './efficiencyAnalytics';
 import { getIstDateIso } from './episodeUtils';
 import {
@@ -148,47 +153,51 @@ function clipNote(value: string | undefined, maxLen = 140): string | undefined {
 }
 
 export function buildAssistantContextSnapshot(params: {
-  logs: WorkLog[];
-  settings: UserProfileSettings;
-  rateConfig: BillingRateConfig;
-  dailyStreak: number;
+  logs?: WorkLog[] | null;
+  settings?: UserProfileSettings | null;
+  rateConfig?: BillingRateConfig | null;
+  dailyStreak?: number;
   userEmail?: string;
   todayIso?: string;
 }): AssistantContextSnapshot {
-  const {
-    logs,
-    settings,
-    rateConfig,
-    dailyStreak,
-    userEmail,
-    todayIso = getIstDateIso(),
-  } = params;
+  const safeLogs = Array.isArray(params?.logs) ? params.logs.filter(Boolean) : [];
+  const safeSettings = params?.settings ?? DEFAULT_SETTINGS;
+  const safeRateConfig = normalizeBillingRateConfig(params?.rateConfig);
+  const safeStreak =
+    typeof params?.dailyStreak === 'number' && Number.isFinite(params.dailyStreak)
+      ? Math.max(0, Math.floor(params.dailyStreak))
+      : 0;
+  const userEmail = params?.userEmail;
+  const safeTodayIso =
+    typeof params?.todayIso === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(params.todayIso)
+      ? params.todayIso
+      : getIstDateIso();
 
-  const todayDate = parseLocalIsoDate(todayIso);
-  const todaySummary = calculateDaySummary(logs, todayIso);
-  const weekLogs = filterLogsByInsightsPeriod(logs, 'this_week', todayIso);
+  const todayDate = parseLocalIsoDate(safeTodayIso);
+  const todaySummary = calculateDaySummary(safeLogs, safeTodayIso);
+  const weekLogs = filterLogsByInsightsPeriod(safeLogs, 'this_week', safeTodayIso);
   const weekSeconds = weekLogs.reduce(
-    (sum, l) => sum + Math.max(0, l.totalDurationSeconds || 0),
+    (sum, l) => sum + Math.max(0, l?.totalDurationSeconds || 0),
     0
   );
   const monthlySummary = calculateMonthlySummary(
-    logs,
+    safeLogs,
     todayDate.getFullYear(),
     todayDate.getMonth(),
-    settings.monthlyGoalMinutes
+    safeSettings.monthlyGoalMinutes ?? DEFAULT_SETTINGS.monthlyGoalMinutes
   );
 
-  const achievements = calculateAchievements(logs, todayIso);
-  const wallet = calculateWalletSummary(logs, rateConfig, todayIso);
-  const efficiency = computeEfficiencyAnalytics(logs);
-  const brandDurations = getBrandBreakdown(logs);
+  const achievements = calculateAchievements(safeLogs, safeTodayIso);
+  const wallet = calculateWalletSummary(safeLogs, safeRateConfig, safeTodayIso);
+  const efficiency = computeEfficiencyAnalytics(safeLogs);
+  const brandDurations = getBrandBreakdown(safeLogs);
 
   const brandDurationMap = new Map(
-    brandDurations.map((item) => [item.brand.toLowerCase(), item])
+    brandDurations.map((item) => [(item?.brand ?? '').toLowerCase(), item])
   );
 
-  const brandStats = efficiency.byBrand.map((eff) => {
-    const dur = brandDurationMap.get(eff.brand.toLowerCase());
+  const brandStats = (efficiency?.byBrand ?? []).map((eff) => {
+    const dur = brandDurationMap.get((eff?.brand ?? '').toLowerCase());
     const totalSeconds = dur?.totalSeconds ?? 0;
     return {
       brand: eff.brand,
@@ -209,17 +218,17 @@ export function buildAssistantContextSnapshot(params: {
     string,
     { totalSeconds: number; episodeCount: number }
   >();
-  for (const log of logs) {
-    const b = (log.brand?.trim() || 'Other').toLowerCase();
-    const s = (log.show?.trim() || 'Untitled Show').toLowerCase();
+  for (const log of safeLogs) {
+    const b = (log?.brand?.trim() || 'Other').toLowerCase();
+    const s = (log?.show?.trim() || 'Untitled Show').toLowerCase();
     const key = `${b}::${s}`;
     const prev = showDurationMap.get(key) ?? { totalSeconds: 0, episodeCount: 0 };
-    prev.totalSeconds += Math.max(0, log.totalDurationSeconds || 0);
-    prev.episodeCount += Array.isArray(log.episodes) ? log.episodes.length : 0;
+    prev.totalSeconds += Math.max(0, log?.totalDurationSeconds || 0);
+    prev.episodeCount += Array.isArray(log?.episodes) ? log.episodes.length : 0;
     showDurationMap.set(key, prev);
   }
 
-  const showStats = efficiency.byShow.slice(0, 20).map((eff) => {
+  const showStats = (efficiency?.byShow ?? []).slice(0, 20).map((eff) => {
     const dur = showDurationMap.get(eff.key);
     return {
       brand: eff.brand,
@@ -231,26 +240,28 @@ export function buildAssistantContextSnapshot(params: {
     };
   });
 
-  const sortedLogs = [...logs].sort((a, b) =>
-    b.date !== a.date ? b.date.localeCompare(a.date) : (b.createdAt || 0) - (a.createdAt || 0)
+  const sortedLogs = [...safeLogs].sort((a, b) =>
+    (b?.date ?? '') !== (a?.date ?? '')
+      ? (b?.date ?? '').localeCompare(a?.date ?? '')
+      : (b?.createdAt || 0) - (a?.createdAt || 0)
   );
 
   const recentLogs: CompactAssistantLog[] = sortedLogs
     .slice(0, MAX_RECENT_LOGS)
     .map((log) => {
-      const cr = clipNote(log.creations);
-      const cor = clipNote(log.corrections);
-      const xcor = clipNote(log.extraCorrections);
-      const note = clipNote(log.description, 160);
+      const cr = clipNote(log?.creations);
+      const cor = clipNote(log?.corrections);
+      const xcor = clipNote(log?.extraCorrections);
+      const note = clipNote(log?.description, 160);
       return {
-        d: log.date,
-        b: log.brand,
-        s: log.show,
-        eps: Array.isArray(log.episodes)
+        d: log?.date || safeTodayIso,
+        b: log?.brand || 'Other',
+        s: log?.show || 'Untitled Show',
+        eps: Array.isArray(log?.episodes)
           ? log.episodes.map((ep) => ({
-              n: ep.episodeNo || 'Ep',
-              m: ep.durationMin,
-              s: ep.durationSec,
+              n: ep?.episodeNo || 'Ep',
+              m: Number(ep?.durationMin ?? 0) || 0,
+              s: Number(ep?.durationSec ?? 0) || 0,
             }))
           : [],
         ...(cr ? { cr } : {}),
@@ -262,47 +273,47 @@ export function buildAssistantContextSnapshot(params: {
 
   return {
     profile: {
-      displayName: settings.displayName || 'Creator',
-      email: userEmail || settings.email || '',
-      todayIstIso: todayIso,
+      displayName: safeSettings.displayName || 'Creator',
+      email: userEmail || safeSettings.email || '',
+      todayIstIso: safeTodayIso,
       creatorTier: achievements.creatorTier,
       lifetimeClock: formatDurationClock(achievements.totalLoggedSeconds),
       lifetimeMinutes: Math.round(achievements.totalLoggedSeconds / 60),
       todayMinutes: Math.round(todaySummary.totalSeconds / 60),
       thisWeekMinutes: Math.round(weekSeconds / 60),
       thisMonthMinutes: Math.round(monthlySummary.totalSeconds / 60),
-      dailyStreak,
-      monthlyGoalMinutes: settings.monthlyGoalMinutes,
-      dailyTargetMinutes: settings.dailyTargetMinutes,
+      dailyStreak: safeStreak,
+      monthlyGoalMinutes: safeSettings.monthlyGoalMinutes ?? DEFAULT_SETTINGS.monthlyGoalMinutes,
+      dailyTargetMinutes: safeSettings.dailyTargetMinutes ?? DEFAULT_SETTINGS.dailyTargetMinutes,
     },
     wallet: {
       rateConfigured: wallet.hasRate,
-      currency: rateConfig.currency,
-      pricingMode: rateConfig.pricingMode,
-      baseRate: rateConfig.baseRate,
-      brandOverrides: rateConfig.brandOverrides,
+      currency: safeRateConfig.currency,
+      pricingMode: safeRateConfig.pricingMode,
+      baseRate: safeRateConfig.baseRate,
+      brandOverrides: safeRateConfig.brandOverrides,
       todayEarnings: wallet.hasRate
-        ? formatCurrency(wallet.todayEarnings, rateConfig.currency)
+        ? formatCurrency(wallet.todayEarnings, safeRateConfig.currency)
         : null,
       thisWeekEarnings: wallet.hasRate
-        ? formatCurrency(wallet.thisWeekEarnings, rateConfig.currency)
+        ? formatCurrency(wallet.thisWeekEarnings, safeRateConfig.currency)
         : null,
       thisMonthEarnings: wallet.hasRate
-        ? formatCurrency(wallet.thisMonthEarnings, rateConfig.currency)
+        ? formatCurrency(wallet.thisMonthEarnings, safeRateConfig.currency)
         : null,
       allTimeEarnings: wallet.hasRate
-        ? formatCurrency(wallet.allTimeEarnings, rateConfig.currency)
+        ? formatCurrency(wallet.allTimeEarnings, safeRateConfig.currency)
         : null,
-      byBrandThisMonth: wallet.byBrandThisMonth.map((b) => ({
+      byBrandThisMonth: (wallet.byBrandThisMonth ?? []).map((b) => ({
         brand: b.brand,
-        earnings: formatCurrency(b.earnings, rateConfig.currency),
+        earnings: formatCurrency(b.earnings, safeRateConfig.currency),
         minutes: Math.round(b.totalSeconds / 60),
         episodes: b.episodeCount,
         appliedRate: b.appliedRate,
       })),
-      byBrandAllTime: wallet.byBrandAllTime.map((b) => ({
+      byBrandAllTime: (wallet.byBrandAllTime ?? []).map((b) => ({
         brand: b.brand,
-        earnings: formatCurrency(b.earnings, rateConfig.currency),
+        earnings: formatCurrency(b.earnings, safeRateConfig.currency),
         minutes: Math.round(b.totalSeconds / 60),
         episodes: b.episodeCount,
         appliedRate: b.appliedRate,
@@ -311,10 +322,10 @@ export function buildAssistantContextSnapshot(params: {
     achievements: {
       unlockedCount: achievements.unlockedCount,
       totalCount: achievements.totalCount,
-      unlockedTitles: achievements.badges
+      unlockedTitles: (achievements.badges ?? [])
         .filter((b) => b.unlocked)
         .map((b) => b.title),
-      activeProgress: achievements.badges
+      activeProgress: (achievements.badges ?? [])
         .filter((b) => b.category !== 'all_time' || !b.unlocked)
         .map((b) => ({
           title: b.title,
@@ -324,17 +335,17 @@ export function buildAssistantContextSnapshot(params: {
           progressPercent: b.progressPercent,
         })),
       nextMilestone: {
-        headline: achievements.nextMilestone.headline,
-        progressPercent: achievements.nextMilestone.progressPercent,
-        shortProgress: achievements.nextMilestone.shortProgress,
-        allUnlocked: achievements.nextMilestone.allUnlocked,
+        headline: achievements.nextMilestone?.headline ?? '',
+        progressPercent: achievements.nextMilestone?.progressPercent ?? 0,
+        shortProgress: achievements.nextMilestone?.shortProgress ?? '',
+        allUnlocked: Boolean(achievements.nextMilestone?.allUnlocked),
       },
     },
     analytics: {
-      totalLogsCount: logs.length,
+      totalLogsCount: safeLogs.length,
       includedLogsCount: recentLogs.length,
-      firstPassEfficiencyPct: efficiency.overall.firstPassPct,
-      reworkPct: efficiency.overall.reworkPct,
+      firstPassEfficiencyPct: efficiency?.overall?.firstPassPct ?? 100,
+      reworkPct: efficiency?.overall?.reworkPct ?? 0,
       brandStats,
       showStats,
     },

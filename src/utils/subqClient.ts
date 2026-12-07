@@ -109,8 +109,11 @@ export function writeAiAssistEnabled(enabled: boolean): void {
 }
 
 export function normalizeSubqLogToParsedResult(
-  payload: SubqStructuredLogResponse
+  payload: SubqStructuredLogResponse | null | undefined
 ): ParsedWorkLogResult {
+  if (!payload || typeof payload !== 'object') {
+    return { dateExplicit: false, episodes: [], hasAnyMatch: false };
+  }
   const dateRaw = typeof payload.date === 'string' ? payload.date.trim() : '';
   const date = /^\d{4}-\d{2}-\d{2}$/.test(dateRaw) ? dateRaw : undefined;
   const dateExplicit = Boolean(date);
@@ -446,11 +449,15 @@ export async function polishWhatsAppWithAi(params: {
  * `imageDataUri` payloads from earlier turns while keeping any image on the active final user turn.
  */
 export function prepareAssistantMessagesForPayload(
-  messages: AssistantChatMessage[],
+  messages: AssistantChatMessage[] | null | undefined,
   maxTurns = 10
 ): AssistantChatApiMessage[] {
+  if (!Array.isArray(messages)) return [];
   const valid = messages.filter(
-    (m) => !m.isError && (m.text.trim().length > 0 || Boolean(m.imageDataUri))
+    (m) =>
+      Boolean(m) &&
+      !m.isError &&
+      ((typeof m.text === 'string' && m.text.trim().length > 0) || Boolean(m.imageDataUri))
   );
   const recent = valid.slice(-maxTurns);
 
@@ -458,7 +465,7 @@ export function prepareAssistantMessagesForPayload(
     const isLatestUserTurn = idx === recent.length - 1 && m.role === 'user';
     const base: AssistantChatApiMessage = {
       role: m.role,
-      text: m.text.trim(),
+      text: (typeof m.text === 'string' ? m.text : '').trim(),
     };
     if (isLatestUserTurn && m.imageDataUri) {
       base.imageDataUri = m.imageDataUri;

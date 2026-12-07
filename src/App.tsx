@@ -61,6 +61,7 @@ import {
   type WhatsAppPreviewPayload,
 } from './components/WhatsAppPreviewSheet';
 import { WhatsNewSheet } from './components/WhatsNewSheet';
+import { AssistantErrorBoundary } from './components/AssistantErrorBoundary';
 import { FrameLogAssistantFAB } from './components/FrameLogAssistantFAB';
 import {
   markReleaseVersionSeen,
@@ -1057,19 +1058,14 @@ export default function App() {
     setExportModal({ open: true, format, brand });
   }, []);
 
-  // While Firebase Auth resolves initial session, display the Episode-Scroll Splash Loader
-  if (authLoading && !isDevPreviewDemo) {
-    return (
-      <AppSplashLoader
-        key="auth-boot"
-        onComplete={() => {
-          // Wait until authLoading settles before dismissing
-        }}
-      />
-    );
-  }
-
-  const effectiveUser = user ?? (isDevPreviewDemo ? { uid: 'dev-preview', email: 'creator@framelog.app', photoURL: '' } : null);
+  const effectiveUser = useMemo(
+    () =>
+      user ??
+      (isDevPreviewDemo
+        ? { uid: 'dev-preview', email: 'creator@framelog.app', photoURL: '' }
+        : null),
+    [user, isDevPreviewDemo]
+  );
 
   const assistantContext = useMemo(
     () =>
@@ -1088,6 +1084,7 @@ export default function App() {
 
   const isAssistantFabVisible = Boolean(
     effectiveUser &&
+      !authLoading &&
       !showSplash &&
       !dataLoading &&
       !viewingLanding &&
@@ -1099,6 +1096,18 @@ export default function App() {
       !editingLog &&
       !whatsappPreview
   );
+
+  // While Firebase Auth resolves initial session, display the Episode-Scroll Splash Loader
+  if (authLoading && !isDevPreviewDemo) {
+    return (
+      <AppSplashLoader
+        key="auth-boot"
+        onComplete={() => {
+          // Wait until authLoading settles before dismissing
+        }}
+      />
+    );
+  }
 
   return (
     <>
@@ -1368,24 +1377,26 @@ export default function App() {
             onDismiss={() => setToastState(null)}
           />
 
-          <FrameLogAssistantFAB
-            visible={isAssistantFabVisible}
-            onOpen={() => {
-              setAssistantMounted(true);
-              setAssistantOpen(true);
-            }}
-          />
+          <AssistantErrorBoundary>
+            <FrameLogAssistantFAB
+              visible={isAssistantFabVisible}
+              onOpen={() => {
+                setAssistantMounted(true);
+                setAssistantOpen(true);
+              }}
+            />
 
-          {assistantMounted && assistantContext && (
-            <Suspense fallback={null}>
-              <LazyFrameLogAssistantSheet
-                isOpen={assistantOpen}
-                onClose={() => setAssistantOpen(false)}
-                contextSnapshot={assistantContext}
-                onNotify={showToast}
-              />
-            </Suspense>
-          )}
+            {assistantMounted && assistantContext && (
+              <Suspense fallback={null}>
+                <LazyFrameLogAssistantSheet
+                  isOpen={assistantOpen}
+                  onClose={() => setAssistantOpen(false)}
+                  contextSnapshot={assistantContext}
+                  onNotify={showToast}
+                />
+              </Suspense>
+            )}
+          </AssistantErrorBoundary>
         </>
       )}
     </>
