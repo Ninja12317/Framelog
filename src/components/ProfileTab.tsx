@@ -7,6 +7,7 @@ import {
   BellRing,
   ChevronRight,
   Clock,
+  Cpu,
   FileSpreadsheet,
   FileText,
   Globe,
@@ -50,6 +51,7 @@ import {
 } from '../utils/earningsUtils';
 import { getIstDateIso } from '../utils/episodeUtils';
 import { useMotionPreference } from '../hooks/useMotionPreference';
+import { useAiAssist } from '../hooks/useAiAssist';
 import { PWAInstallAction } from './NavigationShell';
 import { BottomSheet } from './BottomSheet';
 import { BadgeEmblem } from './BadgeEmblem';
@@ -144,7 +146,9 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
     isReducedMotion,
     toggleReducedMotion,
     setPreference: setMotionPreference,
+    triggerHaptic,
   } = useMotionPreference();
+  const { aiEnabled, setAiEnabled } = useAiAssist();
 
   const todayIstIso = useMemo(() => getIstDateIso(), []);
   const [activeSheet, setActiveSheet] = useState<ProfileSubView>(initialSubView);
@@ -581,7 +585,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                 }
                 setActiveSheet(item.id);
               }}
-              className="w-full px-3 sm:px-3.5 py-3.5 first:rounded-t-[20px] last:rounded-b-[20px] hover:bg-zinc-50 dark:hover:bg-white/[0.035] flex items-center justify-between gap-3 text-left transition-colors cursor-pointer group"
+              className="w-full px-3 sm:px-3.5 py-3.5 first:rounded-t-[20px] hover:bg-zinc-50 dark:hover:bg-white/[0.035] flex items-center justify-between gap-3 text-left transition-colors cursor-pointer group"
             >
               <div className="flex items-center gap-3 min-w-0 flex-1">
                 <span className="w-10 h-10 rounded-2xl bg-[#111114] dark:bg-[#E5F73B]/12 text-[#E5F73B] border border-zinc-800 dark:border-[#E5F73B]/20 flex items-center justify-center shrink-0">
@@ -619,6 +623,53 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
             </button>
           );
         })}
+
+        {/* Master AI Assist Switch Row */}
+        <div
+          data-testid="profile-ai-assist-row"
+          className="px-3 sm:px-3.5 py-3.5 rounded-b-[20px] flex items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <span className="w-10 h-10 rounded-2xl bg-[#111114] dark:bg-[#E5F73B]/12 text-[#E5F73B] border border-zinc-800 dark:border-[#E5F73B]/20 flex items-center justify-center shrink-0">
+              <Cpu className="w-4 h-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-bold text-zinc-950 dark:text-white leading-snug">
+                AI Assist
+              </p>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+                Screenshot-to-Log, Hinglish parse, Coach &amp; Polish
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={aiEnabled}
+            aria-label="Enable AI Assist"
+            data-testid="profile-ai-assist-switch"
+            onClick={() => {
+              const next = !aiEnabled;
+              setAiEnabled(next);
+              triggerHaptic(8);
+              onNotify(next ? 'AI Assist enabled' : 'AI Assist turned off (local mode)');
+            }}
+            className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+              aiEnabled
+                ? 'bg-[#E5F73B] border-[#E5F73B]'
+                : 'bg-zinc-300 dark:bg-[#23232A] border-zinc-300 dark:border-white/15'
+            }`}
+          >
+            <span
+              className={`inline-block h-5 w-5 transform rounded-full shadow-sm transition-transform ${
+                aiEnabled
+                  ? 'translate-x-6 bg-[#09090B]'
+                  : 'translate-x-1 bg-white dark:bg-zinc-400'
+              }`}
+            />
+          </button>
+        </div>
       </section>
 
       {/* Subtle Footer Credit */}

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -16,16 +16,20 @@ import {
   Bell,
   CalendarDays,
   Check,
+  Cpu,
   Edit3,
   Film,
   Flame,
+  Loader2,
   Plus,
+  RefreshCw,
   Target,
   TrendingUp,
   Trophy,
   X,
 } from 'lucide-react';
 import type {
+  BillingRateConfig,
   DailyBarPoint,
   HeatmapDay,
   InsightsPeriod,
@@ -39,13 +43,31 @@ import {
   calculateFilteredSummary,
   calculateLongestStreak,
   calculateMonthlyPace,
+  calculateMonthlySummary,
   filterLogsByInsightsPeriod,
   formatHeroDuration,
   formatReadableDate,
   formatShortDuration,
   getBrandBreakdown,
   getTopShowsBreakdown,
+  parseLocalIsoDate,
 } from '../utils/metrics';
+import { computeEfficiencyAnalytics } from '../utils/efficiencyAnalytics';
+import { calculateAchievements } from '../utils/achievements';
+import {
+  calculateWalletSummary,
+  formatCurrency,
+  readStoredRateConfig,
+} from '../utils/earningsUtils';
+import {
+  formatCacheAgeLabel,
+  generateInsightsCoach,
+  readCachedInsightsCoach,
+  writeCachedInsightsCoach,
+  type InsightsCoachCacheEntry,
+} from '../utils/subqClient';
+import { useAiAssist } from '../hooks/useAiAssist';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { BrandLogo } from './BrandLogo';
 import { SparkAccent } from './BrandIcons';
 import { EfficiencyAnalyticsCard } from './EfficiencyAnalyticsCard';
@@ -54,6 +76,8 @@ import { OdometerNumber } from './OdometerNumber';
 interface InsightsPageProps {
   logs: WorkLog[];
   settings: UserProfileSettings;
+  rateConfig?: BillingRateConfig;
+  userUid?: string;
   todayIso: string;
   monthLabel: string;
   dailyStreak: number;
@@ -315,6 +339,8 @@ PlatformBreakdownCard.displayName = 'PlatformBreakdownCard';
 export const InsightsPage: React.FC<InsightsPageProps> = React.memo(({
   logs,
   settings,
+  rateConfig,
+  userUid,
   todayIso,
   monthLabel,
   dailyStreak,
@@ -323,6 +349,10 @@ export const InsightsPage: React.FC<InsightsPageProps> = React.memo(({
   onNavigateLogWork,
   onOpenReminderSettings,
 }) => {
+  const { aiEnabled } = useAiAssist();
+  const isOnline = useOnlineStatus();
+  const coachUserKey = userUid || settings.email || 'default';
+
   const [period, setPeriod] = useState<InsightsPeriod>('this_month');
   const [editingTargets, setEditingTargets] = useState(false);
   const [goalHoursInput, setGoalHoursInput] = useState(
@@ -331,6 +361,15 @@ export const InsightsPage: React.FC<InsightsPageProps> = React.memo(({
   const [dailyTargetInput, setDailyTargetInput] = useState(String(settings.dailyTargetMinutes));
   const [savingTargets, setSavingTargets] = useState(false);
   const [selectedHeatmapDay, setSelectedHeatmapDay] = useState<HeatmapDay | null>(null);
+  const [coachData, setCoachData] = useState<InsightsCoachCacheEntry | null>(() =>
+    readCachedInsightsCoach(coachUserKey)
+  );
+  const [coachLoading, setCoachLoading] = useState(false);
+  const [coachError, setCoachError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setCoachData(readCachedInsightsCoach(coachUserKey));
+  }, [coachUserKey]);
 
   const periodLogs = useMemo(
     () => filterLogsByInsightsPeriod(logs, period, todayIso),
@@ -377,6 +416,71 @@ export const InsightsPage: React.FC<InsightsPageProps> = React.memo(({
 
   const isDark = theme === 'dark';
   const donutColors = isDark ? DONUT_COLORS_DARK : DONUT_COLORS_LIGHT;
+
+  const handleGenerateStudioBrief = async () => {
+    if (coachLoading || !aiEnabled) return;
+    if (!isOnline) {
+      setCoachError('Connect to the internet to generate your AI Studio Coach brief.');
+      return;
+    }
+
+    setCoachError(null);
+    setCoachLoading(true);
+    try {
+      const todayDate = parseLocalIsoDate(todayIso);
+      const weekLogs = filterLogsByInsightsPeriod(logs, 'this_week', todayIso);
+      const monthLogs = filterLogsByInsightsPeriod(logs, 'this_month', todayIso);
+      const totalMinsThisWeek = Math.round(
+        weekLogs.reduce((sum, l) => sum + Math.max(0, l.totalDurationSeconds), 0) / 60
+      );
+      const monthlySummary = calculateMonthlySummary(
+        logs,
+        todayDate.getFullYear(),
+        todayDate.getMonth(),
+        settings.monthlyGoalMinutes
+      );
+      const totalMinsThisMonth = Math.round(monthlySummary.totalSeconds / 60);
+      const dailyAvgMins = Math.round(monthlySummary.avgDailySeconds / 60);
+
+      const efficiencyScope = monthLogs.length > 0 ? monthLogs : logs;
+      const efficiency = computeEfficiencyAnalytics(efficiencyScope);
+      const topReworkBrands = efficiency.byBrand
+        .filter((b) => b.reworkCount > 0)
+        .slice(0, 3)
+        .map((b) => ({
+          brand: b.brand,
+          reworkPct: b.reworkPct,
+          reworkCount: b.reworkCount,
+        }));
+
+      const activeRateConfig = rateConfig ?? readStoredRateConfig();
+      const wallet = calculateWalletSummary(logs, activeRateConfig, todayIso);
+      const monthlyEarnings = wallet.hasRate
+        ? formatCurrency(wallet.thisMonthEarnings, activeRateConfig.currency)
+        : null;
+
+      const achievements = calculateAchievements(logs, todayIso);
+
+      const result = await generateInsightsCoach({
+        totalMinsThisWeek,
+        totalMinsThisMonth,
+        firstPassEfficiencyPct: efficiency.overall.firstPassPct,
+        topReworkBrands,
+        dailyAvgMins,
+        monthlyEarnings,
+        nextMilestone: achievements.nextMilestone.headline,
+      });
+
+      const cached = writeCachedInsightsCoach(coachUserKey, result);
+      setCoachData(cached);
+    } catch (err) {
+      setCoachError(
+        err instanceof Error ? err.message : 'Could not generate AI Studio Coach brief.'
+      );
+    } finally {
+      setCoachLoading(false);
+    }
+  };
 
   const openInlineTargetEdit = () => {
     setGoalHoursInput(String(Math.round((settings.monthlyGoalMinutes / 60) * 10) / 10));
@@ -802,6 +906,103 @@ export const InsightsPage: React.FC<InsightsPageProps> = React.memo(({
 
           {/* 4. FIRST-PASS EFFICIENCY & REWORK RATIO */}
           <EfficiencyAnalyticsCard logs={periodLogs} />
+
+          {/* 4.5 ON-DEMAND AI STUDIO COACH (24H CACHED, HIDDEN WHEN AI ASSIST IS OFF) */}
+          {aiEnabled && (
+            <section
+              data-testid="ai-studio-coach-card"
+              aria-labelledby="ai-studio-coach-heading"
+              className="fl-card p-5 sm:p-6 space-y-4 min-w-0"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-8 h-8 rounded-full bg-[#111114] dark:bg-[#E5F73B]/15 text-[#E5F73B] border border-zinc-800 dark:border-[#E5F73B]/25 flex items-center justify-center shrink-0">
+                    <Cpu className="w-4 h-4" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <h2
+                      id="ai-studio-coach-heading"
+                      className="text-base font-bold text-zinc-950 dark:text-white leading-snug"
+                    >
+                      AI Studio Coach
+                    </h2>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                      On-demand production brief from aggregated studio stats
+                    </p>
+                  </div>
+                </div>
+
+                {coachData ? (
+                  <button
+                    type="button"
+                    data-testid="ai-coach-refresh-btn"
+                    disabled={coachLoading}
+                    onClick={() => void handleGenerateStudioBrief()}
+                    className="h-8 px-3 rounded-full fl-nested hover:border-zinc-400 dark:hover:border-[#E5F73B]/60 text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 shrink-0"
+                  >
+                    <RefreshCw
+                      className={`w-3 h-3 ${coachLoading ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {coachLoading
+                        ? 'Refreshing...'
+                        : `${formatCacheAgeLabel(coachData.cachedAt)} · Refresh`}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="ai-coach-generate-btn"
+                    disabled={coachLoading}
+                    onClick={() => void handleGenerateStudioBrief()}
+                    className="h-10 px-4 rounded-full bg-[#E5F73B] hover:bg-[#D8EB2B] text-[#09090B] text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 shrink-0"
+                  >
+                    {coachLoading ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                        <span>Analyzing...</span>
+                      </>
+                    ) : (
+                      <span>Generate Weekly Brief</span>
+                    )}
+                  </button>
+                )}
+              </div>
+
+              {coachError && (
+                <p className="text-xs font-medium text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-2xl px-3.5 py-2.5">
+                  {coachError}
+                </p>
+              )}
+
+              {coachData && (
+                <div className="space-y-3">
+                  <p className="text-sm font-bold text-zinc-950 dark:text-[#E5F73B]">
+                    {coachData.headline}
+                  </p>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    {coachData.insights.slice(0, 3).map((item, idx) => (
+                      <div
+                        key={`${item.tag}-${idx}`}
+                        className="rounded-2xl fl-nested p-3.5 space-y-1.5 min-w-0"
+                      >
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#111114] dark:bg-[#E5F73B]/15 text-[#E5F73B] font-mono text-[10px] font-bold tracking-wider">
+                          {item.tag}
+                        </span>
+                        <p className="text-xs font-bold text-zinc-950 dark:text-white leading-snug">
+                          {item.title}
+                        </p>
+                        <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                          {item.action}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
 
           {/* 5. TOP SHOWS LEADERBOARD */}
           <section className="fl-card p-5 sm:p-6">

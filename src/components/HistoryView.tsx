@@ -39,6 +39,7 @@ import {
 import { EpisodeLogCard } from './DashboardView';
 import { SignaturePillButton, SparkAccent } from './BrandIcons';
 import { BrandLogo } from './BrandLogo';
+import { WhatsAppAiPolishButton } from './WhatsAppAiPolishButton';
 import type { WhatsAppPreviewPayload } from './WhatsAppPreviewSheet';
 
 interface HistoryViewProps {
@@ -544,6 +545,12 @@ export const HistoryView: React.FC<HistoryViewProps> = React.memo(({
                   >
                     <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
+                  <WhatsAppAiPolishButton
+                    rawText={formatDailyWhatsAppUpdate(group.date, group.logs)}
+                    onNotify={onNotify}
+                    compact
+                    testId={`history-whatsapp-ai-polish-${group.date}`}
+                  />
                 </div>
               </div>
 

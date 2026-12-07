@@ -7,6 +7,7 @@ import {
 } from '../utils/whatsappFormatter';
 import { useMotionPreference } from '../hooks/useMotionPreference';
 import { BottomSheet } from './BottomSheet';
+import { WhatsAppAiPolishButton } from './WhatsAppAiPolishButton';
 
 export interface WhatsAppPreviewPayload {
   title: string;
@@ -171,6 +172,14 @@ export const WhatsAppPreviewSheet: React.FC<WhatsAppPreviewSheetProps> = ({
             <span>Send on WhatsApp</span>
             <ExternalLink className="w-3.5 h-3.5 opacity-80" aria-hidden="true" />
           </a>
+
+          <WhatsAppAiPolishButton
+            rawText={draftText}
+            onNotify={onNotify}
+            onPolished={(polished) => setDraftText(polished)}
+            fullWidthOnMobile
+            testId="whatsapp-sheet-ai-polish-btn"
+          />
         </div>
       </div>
     </BottomSheet>

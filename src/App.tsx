@@ -1229,6 +1229,8 @@ export default function App() {
                     <LazyInsightsPage
                       logs={logs}
                       settings={settings}
+                      rateConfig={rateConfig}
+                      userUid={effectiveUser.uid}
                       todayIso={todayIso}
                       monthLabel={monthLabel}
                       dailyStreak={dailyStreak}

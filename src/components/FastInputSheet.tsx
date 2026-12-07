@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Camera,
   Check,
   ClipboardPaste,
   CopyPlus,
@@ -10,6 +11,7 @@ import {
   Mic,
   Square,
   Upload,
+  X,
   Zap,
 } from 'lucide-react';
 import type { WorkLog } from '../types/workLog';
@@ -23,6 +25,13 @@ import {
   parseQuickWorkText,
   type ParsedWorkLogResult,
 } from '../utils/quickTextParser';
+import {
+  compressImageForSubq,
+  screenshotToLog,
+  smartParseWithAi,
+} from '../utils/subqClient';
+import { useAiAssist } from '../hooks/useAiAssist';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { useMotionPreference } from '../hooks/useMotionPreference';
 import { BottomSheet } from './BottomSheet';
 
@@ -85,7 +94,7 @@ interface FastInputSheetProps {
   onApplyVideoClips: (clips: ParsedVideoClipResult[]) => void;
   onApplyParsedText: (
     parsed: ParsedWorkLogResult,
-    source: 'clipboard' | 'paste' | 'voice'
+    source: 'clipboard' | 'paste' | 'voice' | 'screenshot'
   ) => void;
 }
 
@@ -103,7 +112,16 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
   onApplyParsedText,
 }) => {
   const { isReducedMotion, triggerHaptic } = useMotionPreference();
+  const { aiEnabled, toggleAiEnabled } = useAiAssist();
+  const isOnline = useOnlineStatus();
   const [view, setView] = useState<FastToolView>('grid');
+
+  // Screenshot-to-Log state
+  const screenshotInputRef = useRef<HTMLInputElement | null>(null);
+  const [screenshotBusy, setScreenshotBusy] = useState(false);
+  const [screenshotError, setScreenshotError] = useState<string | null>(null);
+  const [screenshotParsed, setScreenshotParsed] = useState<ParsedWorkLogResult | null>(null);
+  const [screenshotFileName, setScreenshotFileName] = useState<string | null>(null);
 
   // Video Auto-Read state
   const videoFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -113,14 +131,35 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
   // Voice Log state
   const recognitionRef = useRef<SpeechRecognitionInstanceLike | null>(null);
   const [voiceListening, setVoiceListening] = useState(false);
+  const [voiceLang, setVoiceLang] = useState<'en-IN' | 'hi-IN'>('en-IN');
   const [voiceTranscript, setVoiceTranscript] = useState('');
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [voiceHoldActive, setVoiceHoldActive] = useState(false);
+  const [aiParsingVoice, setAiParsingVoice] = useState(false);
+  const [voiceAiFallbackUsed, setVoiceAiFallbackUsed] = useState(false);
+  const [aiVoiceState, setAiVoiceState] = useState<{
+    text: string;
+    parsed: ParsedWorkLogResult;
+  } | null>(null);
+  const latestVoiceTranscriptRef = useRef('');
+  const lastVoiceReqTextRef = useRef('');
+  const voiceParseSeqRef = useRef(0);
+  const aiEnabledRef = useRef(aiEnabled);
+  const isOnlineRef = useRef(isOnline);
+  aiEnabledRef.current = aiEnabled;
+  isOnlineRef.current = isOnline;
 
   // Quick Paste fallback state
   const [pasteText, setPasteText] = useState('');
   const [pasteNotice, setPasteNotice] = useState<string | null>(null);
   const [readingClipboard, setReadingClipboard] = useState(false);
+  const [aiParsingPaste, setAiParsingPaste] = useState(false);
+  const [pasteAiFallbackUsed, setPasteAiFallbackUsed] = useState(false);
+  const [aiPasteState, setAiPasteState] = useState<{
+    text: string;
+    parsed: ParsedWorkLogResult;
+  } | null>(null);
+  const pasteParseSeqRef = useRef(0);
 
   const speechSupported = useMemo(() => Boolean(getSpeechRecognitionCtor()), []);
 
@@ -152,15 +191,45 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
     if (!isOpen) {
       stopVoiceRecognition();
       setView('grid');
+      setScreenshotBusy(false);
+      setScreenshotError(null);
+      setScreenshotParsed(null);
+      setScreenshotFileName(null);
       setVideoClips([]);
       setReadingVideos(false);
       setVoiceTranscript('');
+      latestVoiceTranscriptRef.current = '';
+      lastVoiceReqTextRef.current = '';
+      voiceParseSeqRef.current += 1;
+      setAiParsingVoice(false);
+      setVoiceAiFallbackUsed(false);
+      setAiVoiceState(null);
       setVoiceError(null);
       setPasteText('');
       setPasteNotice(null);
       setReadingClipboard(false);
+      pasteParseSeqRef.current += 1;
+      setAiParsingPaste(false);
+      setPasteAiFallbackUsed(false);
+      setAiPasteState(null);
     }
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!aiEnabled) {
+      voiceParseSeqRef.current += 1;
+      pasteParseSeqRef.current += 1;
+      setScreenshotParsed(null);
+      setScreenshotError(null);
+      setScreenshotBusy(false);
+      setAiParsingVoice(false);
+      setAiVoiceState(null);
+      setVoiceAiFallbackUsed(false);
+      setAiParsingPaste(false);
+      setAiPasteState(null);
+      setPasteAiFallbackUsed(false);
+    }
+  }, [aiEnabled]);
 
   useEffect(() => {
     return () => {
@@ -182,6 +251,14 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
     [voiceTranscript, brands, knownShows, todayIso]
   );
 
+  const effectiveVoicePreview = useMemo(() => {
+    const trimmed = voiceTranscript.trim();
+    if (aiEnabled && aiVoiceState && aiVoiceState.text === trimmed) {
+      return aiVoiceState.parsed;
+    }
+    return parsedVoicePreview;
+  }, [aiEnabled, aiVoiceState, voiceTranscript, parsedVoicePreview]);
+
   const parsedPastePreview = useMemo(
     () =>
       parseQuickWorkText(pasteText, {
@@ -191,6 +268,108 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
       }),
     [pasteText, brands, knownShows, todayIso]
   );
+
+  const effectivePastePreview = useMemo(() => {
+    const trimmed = pasteText.trim();
+    if (aiEnabled && aiPasteState && aiPasteState.text === trimmed) {
+      return aiPasteState.parsed;
+    }
+    return parsedPastePreview;
+  }, [aiEnabled, aiPasteState, pasteText, parsedPastePreview]);
+
+  // Debounced AI parse for Quick Paste when AI Assist is ON & online
+  useEffect(() => {
+    if (!isOpen || view !== 'paste' || !aiEnabled || !isOnline) {
+      setAiParsingPaste(false);
+      return;
+    }
+
+    const trimmed = pasteText.trim();
+    if (!trimmed) {
+      pasteParseSeqRef.current += 1;
+      setAiPasteState(null);
+      setAiParsingPaste(false);
+      setPasteAiFallbackUsed(false);
+      return;
+    }
+
+    if (aiPasteState?.text === trimmed) {
+      return;
+    }
+
+    const seq = ++pasteParseSeqRef.current;
+    setPasteAiFallbackUsed(false);
+    const timer = window.setTimeout(() => {
+      setAiParsingPaste(true);
+      void smartParseWithAi({
+        text: trimmed,
+        knownBrands: brands,
+        knownShows,
+        todayIso,
+      })
+        .then((parsed) => {
+          if (pasteParseSeqRef.current !== seq) return;
+          if (parsed.hasAnyMatch) {
+            setAiPasteState({ text: trimmed, parsed });
+          } else {
+            setAiPasteState(null);
+          }
+        })
+        .catch(() => {
+          if (pasteParseSeqRef.current !== seq) return;
+          setAiPasteState(null);
+          setPasteAiFallbackUsed(true);
+        })
+        .finally(() => {
+          if (pasteParseSeqRef.current === seq) {
+            setAiParsingPaste(false);
+          }
+        });
+    }, 550);
+
+    return () => window.clearTimeout(timer);
+  }, [isOpen, view, pasteText, aiEnabled, isOnline, brands, knownShows, todayIso, aiPasteState?.text]);
+
+  // 0. Screenshot-to-Log handler (Multimodal Vision)
+  const handleSelectScreenshot = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setScreenshotError(null);
+    setScreenshotParsed(null);
+    setScreenshotFileName(file.name);
+
+    if (!isOnline) {
+      setScreenshotError('Offline — connect to internet or use Video Auto-Read / Quick Paste locally.');
+      return;
+    }
+
+    setScreenshotBusy(true);
+    try {
+      const imageDataUri = await compressImageForSubq(file, 1024, 0.78);
+      const parsed = await screenshotToLog({
+        imageDataUri,
+        knownBrands: brands,
+        knownShows,
+        todayIso,
+      });
+
+      if (!parsed.hasAnyMatch) {
+        setScreenshotError('No episode details detected in that image. Try a clearer crop or Quick Paste.');
+        return;
+      }
+
+      setScreenshotParsed(parsed);
+      triggerHaptic(10);
+    } catch (err) {
+      setScreenshotError(
+        err instanceof Error ? err.message : 'Could not analyze screenshot right now.'
+      );
+    } finally {
+      setScreenshotBusy(false);
+    }
+  };
 
   // 1. Video Auto-Read handlers
   const handleSelectVideoFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -214,8 +393,48 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
     [videoClips]
   );
 
+  const runVoiceSmartParse = async (rawText: string): Promise<ParsedWorkLogResult | null> => {
+    const trimmed = rawText.trim();
+    if (!trimmed || !aiEnabledRef.current || !isOnlineRef.current) {
+      return null;
+    }
+    if (aiVoiceState?.text === trimmed) {
+      return aiVoiceState.parsed;
+    }
+
+    const seq = ++voiceParseSeqRef.current;
+    lastVoiceReqTextRef.current = trimmed;
+    setAiParsingVoice(true);
+    setVoiceAiFallbackUsed(false);
+
+    try {
+      const parsed = await smartParseWithAi({
+        text: trimmed,
+        knownBrands: brands,
+        knownShows,
+        todayIso,
+      });
+      if (voiceParseSeqRef.current !== seq) return null;
+      if (parsed.hasAnyMatch) {
+        setAiVoiceState({ text: trimmed, parsed });
+        return parsed;
+      }
+      setAiVoiceState(null);
+      return null;
+    } catch {
+      if (voiceParseSeqRef.current !== seq) return null;
+      setAiVoiceState(null);
+      setVoiceAiFallbackUsed(true);
+      return null;
+    } finally {
+      if (voiceParseSeqRef.current === seq) {
+        setAiParsingVoice(false);
+      }
+    }
+  };
+
   // 2. Voice Log handlers
-  const startVoiceRecognition = (lang: 'en-IN' | 'en-US' = 'en-IN') => {
+  const startVoiceRecognition = (lang: 'en-IN' | 'hi-IN' | 'en-US' = voiceLang) => {
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
       setVoiceError('Voice input works best in Chrome / FrameLog Android APK.');
@@ -224,6 +443,9 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
 
     stopVoiceRecognition();
     setVoiceError(null);
+    setAiVoiceState(null);
+    setVoiceAiFallbackUsed(false);
+    lastVoiceReqTextRef.current = '';
 
     try {
       const rec = new Ctor();
@@ -236,11 +458,17 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
         for (let i = 0; i < event.results.length; i += 1) {
           combined += event.results[i][0]?.transcript ?? '';
         }
-        setVoiceTranscript(combined.trim());
+        const cleaned = combined.trim();
+        latestVoiceTranscriptRef.current = cleaned;
+        setVoiceTranscript(cleaned);
       };
 
       rec.onerror = (event) => {
         const err = event.error || '';
+        if (err === 'language-not-supported' && lang === 'hi-IN') {
+          startVoiceRecognition('en-IN');
+          return;
+        }
         if (err === 'language-not-supported' && lang === 'en-IN') {
           startVoiceRecognition('en-US');
           return;
@@ -259,6 +487,15 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
       rec.onend = () => {
         setVoiceListening(false);
         setVoiceHoldActive(false);
+        const finalTranscript = latestVoiceTranscriptRef.current.trim();
+        if (
+          finalTranscript &&
+          aiEnabledRef.current &&
+          isOnlineRef.current &&
+          lastVoiceReqTextRef.current !== finalTranscript
+        ) {
+          void runVoiceSmartParse(finalTranscript);
+        }
       };
 
       recognitionRef.current = rec;
@@ -282,11 +519,31 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
         const clipText = await navigator.clipboard.readText();
         const trimmed = clipText.trim();
         if (trimmed) {
-          const parsed = parseQuickWorkText(trimmed, {
-            knownBrands: brands,
-            knownShows,
-            todayIso,
-          });
+          let parsed: ParsedWorkLogResult | null = null;
+          if (aiEnabled && isOnline) {
+            try {
+              const aiParsed = await smartParseWithAi({
+                text: trimmed,
+                knownBrands: brands,
+                knownShows,
+                todayIso,
+              });
+              if (aiParsed.hasAnyMatch) {
+                parsed = aiParsed;
+              }
+            } catch {
+              // Automatically fall back to local quickTextParser
+            }
+          }
+
+          if (!parsed) {
+            parsed = parseQuickWorkText(trimmed, {
+              knownBrands: brands,
+              knownShows,
+              todayIso,
+            });
+          }
+
           if (parsed.hasAnyMatch) {
             triggerHaptic(12);
             onApplyParsedText(parsed, 'clipboard');
@@ -308,6 +565,79 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
     }
 
     setView('paste');
+  };
+
+  const handleApplyVoiceLog = async () => {
+    stopVoiceRecognition();
+    const trimmed = voiceTranscript.trim();
+    if (!trimmed) return;
+
+    let resultToApply = effectiveVoicePreview;
+    if (
+      aiEnabled &&
+      isOnline &&
+      !voiceAiFallbackUsed &&
+      (!aiVoiceState || aiVoiceState.text !== trimmed)
+    ) {
+      const aiRes = await runVoiceSmartParse(trimmed);
+      if (aiRes && aiRes.hasAnyMatch) {
+        resultToApply = aiRes;
+      }
+    }
+
+    if (!resultToApply.hasAnyMatch) {
+      setVoiceError('Could not detect episode, show, or duration from transcript.');
+      return;
+    }
+
+    triggerHaptic(12);
+    onApplyParsedText(resultToApply, 'voice');
+    onClose();
+  };
+
+  const handleApplyQuickPaste = async () => {
+    const trimmed = pasteText.trim();
+    if (!trimmed) return;
+
+    let resultToApply = effectivePastePreview;
+    if (
+      aiEnabled &&
+      isOnline &&
+      !pasteAiFallbackUsed &&
+      (!aiPasteState || aiPasteState.text !== trimmed)
+    ) {
+      const seq = ++pasteParseSeqRef.current;
+      setAiParsingPaste(true);
+      try {
+        const aiRes = await smartParseWithAi({
+          text: trimmed,
+          knownBrands: brands,
+          knownShows,
+          todayIso,
+        });
+        if (pasteParseSeqRef.current === seq && aiRes.hasAnyMatch) {
+          setAiPasteState({ text: trimmed, parsed: aiRes });
+          resultToApply = aiRes;
+        }
+      } catch {
+        if (pasteParseSeqRef.current === seq) {
+          setPasteAiFallbackUsed(true);
+        }
+      } finally {
+        if (pasteParseSeqRef.current === seq) {
+          setAiParsingPaste(false);
+        }
+      }
+    }
+
+    if (!resultToApply.hasAnyMatch) {
+      setPasteNotice('Could not detect episode details — add show, Ep no., or duration.');
+      return;
+    }
+
+    triggerHaptic(12);
+    onApplyParsedText(resultToApply, 'paste');
+    onClose();
   };
 
   const renderParsedChips = (parsed: ParsedWorkLogResult) => {
@@ -358,10 +688,43 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
       : view === 'video'
       ? 'Read local clip durations · 0 MB uploaded'
       : view === 'voice'
-      ? 'Speak episode, duration & corrections naturally'
+      ? aiEnabled
+        ? 'Speak English or Hinglish naturally'
+        : 'Speak episode, duration & corrections naturally'
       : view === 'paste'
-      ? 'Parse WhatsApp updates & episode notes locally'
+      ? aiEnabled
+        ? 'Parse Hinglish, WhatsApp updates & messy notes'
+        : 'Parse WhatsApp updates & episode notes locally'
       : '1-tap repeat shows & clone previous setup';
+
+  const aiHeaderToggle = (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={aiEnabled}
+      aria-label="Toggle AI Assist"
+      data-testid="fast-ai-assist-toggle"
+      onClick={() => {
+        toggleAiEnabled();
+        triggerHaptic(8);
+      }}
+      className={`h-8 px-2.5 rounded-full fl-nested text-[11px] font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+        aiEnabled
+          ? 'border-[#5F6E00]/55 dark:border-[#E5F73B]/45 text-zinc-950 dark:text-white'
+          : 'text-zinc-500 dark:text-zinc-400'
+      }`}
+    >
+      <span
+        aria-hidden="true"
+        className={`w-2 h-2 rounded-full transition-colors shrink-0 ${
+          aiEnabled
+            ? 'bg-[#5F6E00] dark:bg-[#E5F73B]'
+            : 'bg-zinc-400 dark:bg-zinc-600'
+        }`}
+      />
+      <span>AI Assist</span>
+    </button>
+  );
 
   return (
     <BottomSheet
@@ -369,9 +732,21 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
       onClose={onClose}
       title="Fast Input"
       subtitle={sheetSubtitle}
+      headerAction={aiHeaderToggle}
       maxWidthClass="md:max-w-lg"
       testId="fast-input-sheet"
     >
+      {/* Hidden Screenshot-to-Log Input */}
+      <input
+        ref={screenshotInputRef}
+        type="file"
+        accept="image/*"
+        onChange={(e) => void handleSelectScreenshot(e)}
+        className="hidden"
+        aria-hidden="true"
+        tabIndex={-1}
+      />
+
       {/* Hidden Multi-File Video Input */}
       <input
         ref={videoFileInputRef}
@@ -398,9 +773,90 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
         </button>
       )}
 
-      {/* DEFAULT 2x2 TOOL GRID */}
+      {/* DEFAULT 2x2 TOOL GRID (+ COMPACT SCREENSHOT-TO-LOG WHEN AI ASSIST IS ON) */}
       {view === 'grid' && (
-        <div data-testid="fast-input-grid" className="grid grid-cols-2 gap-3">
+        <div className="space-y-3">
+          {aiEnabled && (
+            <div
+              data-testid="fast-screenshot-card"
+              className="rounded-[22px] fl-nested p-3.5 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-10 h-10 rounded-2xl bg-[#111114] dark:bg-[#E5F73B]/15 text-[#E5F73B] border border-zinc-800 dark:border-[#E5F73B]/25 flex items-center justify-center shrink-0">
+                    {screenshotBusy ? (
+                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Camera className="w-4 h-4" aria-hidden="true" />
+                    )}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-extrabold text-zinc-950 dark:text-white leading-snug">
+                      Screenshot-to-Log
+                    </p>
+                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+                      {screenshotBusy
+                        ? 'Reading screenshot with AI...'
+                        : screenshotFileName || 'Extract episodes & durations from any screenshot'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {(screenshotParsed || screenshotError) && !screenshotBusy && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setScreenshotParsed(null);
+                        setScreenshotError(null);
+                        setScreenshotFileName(null);
+                      }}
+                      aria-label="Clear screenshot result"
+                      className="w-8 h-8 rounded-full bg-white dark:bg-[#141418] border border-zinc-200 dark:border-white/10 text-zinc-500 hover:text-zinc-950 dark:hover:text-white flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    data-testid="fast-screenshot-pick-btn"
+                    disabled={screenshotBusy}
+                    onClick={() => screenshotInputRef.current?.click()}
+                    className="h-9 px-3.5 rounded-full bg-[#111114] dark:bg-[#23232A] hover:bg-zinc-800 dark:hover:bg-[#2C2C35] text-white border border-zinc-800 dark:border-white/12 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >
+                    {screenshotBusy ? 'Scanning...' : screenshotParsed ? 'Replace' : 'Upload'}
+                  </button>
+                </div>
+              </div>
+
+              {screenshotError && (
+                <p className="text-xs font-medium text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-2xl px-3 py-2">
+                  {screenshotError}
+                </p>
+              )}
+
+              {screenshotParsed && screenshotParsed.hasAnyMatch && (
+                <div className="pt-2 border-t border-zinc-200/80 dark:border-white/[0.08] space-y-2.5">
+                  {renderParsedChips(screenshotParsed)}
+                  <button
+                    type="button"
+                    data-testid="fast-screenshot-fill-btn"
+                    onClick={() => {
+                      triggerHaptic(12);
+                      onApplyParsedText(screenshotParsed, 'screenshot');
+                      onClose();
+                    }}
+                    className="w-full h-11 rounded-full bg-[#E5F73B] hover:bg-[#D8EB2B] text-[#09090B] font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <Check className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
+                    <span>Fill Log Form</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div data-testid="fast-input-grid" className="grid grid-cols-2 gap-3">
           {/* 1. Video Auto-Read */}
           <button
             type="button"
@@ -461,7 +917,11 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
                 Quick Paste
               </p>
               <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-snug">
-                1-tap clipboard parse for WhatsApp text
+                {readingClipboard
+                  ? aiEnabled && isOnline
+                    ? 'Parsing with AI...'
+                    : 'Reading clipboard...'
+                  : '1-tap clipboard parse for WhatsApp text'}
               </p>
             </div>
           </button>
@@ -487,6 +947,7 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
               </p>
             </div>
           </button>
+          </div>
         </div>
       )}
 
@@ -591,12 +1052,49 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
           ) : (
             <div className="space-y-4">
               <div className="rounded-[22px] fl-nested p-5 flex flex-col items-center text-center gap-3.5">
+                {/* Language Toggle: EN / Hinglish */}
+                <div
+                  role="group"
+                  aria-label="Voice recognition language"
+                  className="inline-flex items-center p-1 rounded-full bg-white dark:bg-[#141418] border border-zinc-200 dark:border-white/10 gap-1"
+                >
+                  {(
+                    [
+                      { code: 'en-IN', label: 'EN' },
+                      { code: 'hi-IN', label: 'Hinglish' },
+                    ] as const
+                  ).map((opt) => {
+                    const active = voiceLang === opt.code;
+                    return (
+                      <button
+                        key={opt.code}
+                        type="button"
+                        data-testid={`voice-lang-${opt.code}`}
+                        aria-pressed={active}
+                        onClick={() => {
+                          setVoiceLang(opt.code);
+                          if (voiceListening) {
+                            startVoiceRecognition(opt.code);
+                          }
+                        }}
+                        className={`h-7 px-3 rounded-full text-[11px] font-bold transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#E5F73B] text-[#09090B]'
+                            : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
                 {/* Hold-to-Speak Primary Volt Mic Button */}
                 <button
                   type="button"
                   onPointerDown={() => {
                     setVoiceHoldActive(true);
-                    startVoiceRecognition('en-IN');
+                    startVoiceRecognition(voiceLang);
                   }}
                   onPointerUp={() => {
                     if (voiceHoldActive) stopVoiceRecognition();
@@ -632,7 +1130,9 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
                     {voiceListening ? 'Listening... speak naturally' : 'Hold mic to speak'}
                   </p>
                   <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                    Try: &ldquo;Episode fifteen, two minutes twenty seconds, one correction&rdquo;
+                    {voiceLang === 'hi-IN'
+                      ? 'Try: "Rahasya Nagar ep 15, do minute bees second, ek correction"'
+                      : 'Try: "Episode fifteen, two minutes twenty seconds, one correction"'}
                   </p>
                 </div>
 
@@ -644,7 +1144,7 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
                       stopVoiceRecognition();
                     } else {
                       setVoiceHoldActive(false);
-                      startVoiceRecognition('en-IN');
+                      startVoiceRecognition(voiceLang);
                     }
                   }}
                   className="h-9 px-4 rounded-full bg-white dark:bg-[#141418] border border-zinc-200 dark:border-white/12 text-xs font-bold text-zinc-800 dark:text-zinc-200 hover:border-zinc-400 dark:hover:border-[#E5F73B]/60 inline-flex items-center gap-1.5 cursor-pointer"
@@ -671,29 +1171,51 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
 
               {voiceTranscript && (
                 <div className="rounded-[18px] fl-nested p-3.5 space-y-2.5">
-                  <p className="text-[11px] uppercase tracking-wider font-bold text-zinc-500 dark:text-zinc-400">
-                    Live Transcript
-                  </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[11px] uppercase tracking-wider font-bold text-zinc-500 dark:text-zinc-400">
+                      Live Transcript
+                    </p>
+                    {aiParsingVoice ? (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#5F6E00] dark:text-[#E5F73B]">
+                        <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                        <span>Parsing with AI...</span>
+                      </span>
+                    ) : voiceAiFallbackUsed ? (
+                      <span className="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">
+                        Parsed locally
+                      </span>
+                    ) : null}
+                  </div>
                   <p className="text-xs sm:text-sm font-medium text-zinc-950 dark:text-white leading-relaxed">
                     &ldquo;{voiceTranscript}&rdquo;
                   </p>
-                  {renderParsedChips(parsedVoicePreview)}
+                  {renderParsedChips(effectiveVoicePreview)}
                 </div>
               )}
 
               <button
                 type="button"
-                disabled={!parsedVoicePreview.hasAnyMatch}
-                onClick={() => {
-                  stopVoiceRecognition();
-                  triggerHaptic(12);
-                  onApplyParsedText(parsedVoicePreview, 'voice');
-                  onClose();
-                }}
+                disabled={
+                  aiParsingVoice ||
+                  !(
+                    effectiveVoicePreview.hasAnyMatch ||
+                    (aiEnabled && isOnline && voiceTranscript.trim().length > 0 && !voiceAiFallbackUsed)
+                  )
+                }
+                onClick={() => void handleApplyVoiceLog()}
                 className="w-full h-12 rounded-full bg-[#E5F73B] hover:bg-[#D8EB2B] text-[#09090B] font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-40"
               >
-                <Check className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
-                <span>Apply to Form</span>
+                {aiParsingVoice ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                    <span>Parsing with AI...</span>
+                  </>
+                ) : (
+                  <>
+                    <Check className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
+                    <span>Apply to Form</span>
+                  </>
+                )}
               </button>
             </div>
           )}
@@ -726,27 +1248,50 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
             />
           </div>
 
-          {parsedPastePreview.hasAnyMatch && (
+          {(aiParsingPaste || effectivePastePreview.hasAnyMatch || pasteAiFallbackUsed) && (
             <div className="space-y-1.5">
-              <span className="block text-[10px] uppercase tracking-wider font-bold text-zinc-500 dark:text-zinc-400">
-                Detected Fields
-              </span>
-              {renderParsedChips(parsedPastePreview)}
+              <div className="flex items-center justify-between gap-2">
+                <span className="block text-[10px] uppercase tracking-wider font-bold text-zinc-500 dark:text-zinc-400">
+                  Detected Fields
+                </span>
+                {aiParsingPaste ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#5F6E00] dark:text-[#E5F73B]">
+                    <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                    <span>Parsing with AI...</span>
+                  </span>
+                ) : pasteAiFallbackUsed ? (
+                  <span className="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">
+                    Parsed locally
+                  </span>
+                ) : null}
+              </div>
+              {renderParsedChips(effectivePastePreview)}
             </div>
           )}
 
           <button
             type="button"
-            disabled={!parsedPastePreview.hasAnyMatch}
-            onClick={() => {
-              triggerHaptic(12);
-              onApplyParsedText(parsedPastePreview, 'paste');
-              onClose();
-            }}
+            disabled={
+              aiParsingPaste ||
+              !(
+                effectivePastePreview.hasAnyMatch ||
+                (aiEnabled && isOnline && pasteText.trim().length > 0 && !pasteAiFallbackUsed)
+              )
+            }
+            onClick={() => void handleApplyQuickPaste()}
             className="w-full h-12 rounded-full bg-[#E5F73B] hover:bg-[#D8EB2B] text-[#09090B] font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-40"
           >
-            <Zap className="w-4 h-4" aria-hidden="true" />
-            <span>Parse &amp; Apply</span>
+            {aiParsingPaste ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                <span>Parsing with AI...</span>
+              </>
+            ) : (
+              <>
+                <Zap className="w-4 h-4" aria-hidden="true" />
+                <span>Parse &amp; Apply</span>
+              </>
+            )}
           </button>
         </div>
       )}

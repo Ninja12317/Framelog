@@ -13,6 +13,7 @@ interface BottomSheetProps {
   zIndexClass?: string;
   disableEscapeClose?: boolean;
   noBackdropBlur?: boolean;
+  headerAction?: React.ReactNode;
   testId?: string;
   children: React.ReactNode;
 }
@@ -34,6 +35,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   zIndexClass = 'z-[55]',
   disableEscapeClose = false,
   noBackdropBlur = false,
+  headerAction,
   testId = 'bottom-sheet',
   children,
 }) => {
@@ -326,15 +328,20 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={onClose}
-              onPointerDown={(e) => e.stopPropagation()}
-              aria-label={`Close ${title}`}
-              className="w-9 h-9 rounded-full fl-nested flex items-center justify-center text-zinc-500 hover:text-zinc-950 dark:hover:text-white transition-colors shrink-0 cursor-pointer"
-            >
-              <X className="w-4 h-4" aria-hidden="true" />
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {headerAction && (
+                <div onPointerDown={(e) => e.stopPropagation()}>{headerAction}</div>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                onPointerDown={(e) => e.stopPropagation()}
+                aria-label={`Close ${title}`}
+                className="w-9 h-9 rounded-full fl-nested flex items-center justify-center text-zinc-500 hover:text-zinc-950 dark:hover:text-white transition-colors shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
           </div>
         </div>
 

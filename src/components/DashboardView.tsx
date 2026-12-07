@@ -39,6 +39,7 @@ import {
 import { SignaturePillButton, SparkAccent } from './BrandIcons';
 import { BrandLogo } from './BrandLogo';
 import { OdometerNumber } from './OdometerNumber';
+import { WhatsAppAiPolishButton } from './WhatsAppAiPolishButton';
 import type { WhatsAppPreviewPayload } from './WhatsAppPreviewSheet';
 
 interface DashboardViewProps {
@@ -807,6 +808,12 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
                 >
                   <MessageCircle className="w-4 h-4" aria-hidden="true" />
                 </button>
+
+                <WhatsAppAiPolishButton
+                  rawText={dailyUpdateText}
+                  onNotify={onNotify}
+                  testId="dashboard-whatsapp-ai-polish-btn"
+                />
               </>
             )}
 

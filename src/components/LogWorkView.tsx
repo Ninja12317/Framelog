@@ -321,7 +321,7 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
 
   const handleApplyParsedText = (
     parsed: ParsedWorkLogResult,
-    source: 'clipboard' | 'paste' | 'voice'
+    source: 'clipboard' | 'paste' | 'voice' | 'screenshot'
   ) => {
     // Capture previous form snapshot for 1-tap Undo
     const prevSnapshot = {
@@ -376,6 +376,11 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
 
     if (source === 'clipboard') {
       onNotify?.('Auto-filled from clipboard', {
+        label: 'Undo',
+        onClick: restorePrevious,
+      });
+    } else if (source === 'screenshot') {
+      onNotify?.('Filled from screenshot', {
         label: 'Undo',
         onClick: restorePrevious,
       });
