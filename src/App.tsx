@@ -51,8 +51,13 @@ import { LandingPage } from './components/LandingPage';
 import { AuthPage } from './components/AuthPage';
 import { NavigationShell } from './components/NavigationShell';
 import { DashboardView } from './components/DashboardView';
-import { LogWorkView, type ToastAction } from './components/LogWorkView';
+import {
+  LogWorkView,
+  type BatchLogSaveResult,
+  type ToastAction,
+} from './components/LogWorkView';
 import { HistoryView } from './components/HistoryView';
+import type { ParsedWorkLogResult } from './utils/quickTextParser';
 import type { ProfileSubView } from './components/ProfileTab';
 import { DeleteConfirmModal, ForegroundPushToast, ToastBanner } from './components/Modals';
 import { BottomSheet } from './components/BottomSheet';
@@ -316,6 +321,7 @@ export default function App() {
   const [foregroundPush, setForegroundPush] = useState<ForegroundPushMessage | null>(null);
   const pushToastTimerRef = useRef<number | null>(null);
   const deletingRef = useRef(false);
+  const batchSavingRef = useRef(false);
 
   // Quietly prefetch lazy secondary views during browser idle time after workspace mounts
   useEffect(() => {
@@ -1006,6 +1012,174 @@ export default function App() {
     }
   };
 
+  const handleBatchCreateLogs = useCallback(
+    async (entries: ParsedWorkLogResult[]): Promise<BatchLogSaveResult> => {
+      if (batchSavingRef.current || entries.length === 0) {
+        return { ok: false, savedIds: [], episodeCount: 0, dateCount: 0 };
+      }
+
+      const fallbackBrand = settings.customBrands[0] ?? 'KukuFM';
+      const drafts: WorkLogDraft[] = [];
+
+      for (const entry of entries) {
+        const rawBrand = entry.brand?.trim() || '';
+        const matchedBrand = rawBrand
+          ? settings.customBrands.find(
+              (b) => b.toLowerCase() === rawBrand.toLowerCase()
+            ) ?? rawBrand
+          : fallbackBrand;
+        const showName = entry.show?.trim() || 'Untitled Show';
+        const validDate =
+          entry.date && /^\d{4}-\d{2}-\d{2}$/.test(entry.date)
+            ? entry.date
+            : todayIso;
+
+        const episodes =
+          entry.episodes.length > 0
+            ? entry.episodes.map((ep, idx) => ({
+                id: generateUid('ep'),
+                episodeNo: ep.episodeNo.trim() || `Ep ${idx + 1}`,
+                durationMin: Math.max(0, Math.min(999, Math.floor(ep.durationMin || 0))),
+                durationSec: Math.max(0, Math.min(59, Math.floor(ep.durationSec || 0))),
+              }))
+            : [
+                {
+                  id: generateUid('ep'),
+                  episodeNo: 'Ep 01',
+                  durationMin: 0,
+                  durationSec: 0,
+                },
+              ];
+
+        const creations = (entry.creations ?? '').trim();
+        const corrections = (entry.corrections ?? '').trim();
+        const extraCorrections = (entry.extraCorrections ?? '').trim();
+        const description = (entry.description ?? '').trim();
+
+        const hasMeaningful =
+          entry.episodes.length > 0 ||
+          Boolean(entry.show?.trim()) ||
+          Boolean(creations) ||
+          Boolean(corrections) ||
+          Boolean(extraCorrections) ||
+          Boolean(description);
+
+        if (!hasMeaningful) continue;
+
+        drafts.push({
+          date: validDate,
+          brand: matchedBrand,
+          show: showName,
+          episodes,
+          creations: /^0+$/.test(creations) ? '' : creations,
+          corrections: /^0+$/.test(corrections) ? '' : corrections,
+          extraCorrections: /^0+$/.test(extraCorrections) ? '' : extraCorrections,
+          description,
+        });
+      }
+
+      if (drafts.length === 0) {
+        return { ok: false, savedIds: [], episodeCount: 0, dateCount: 0 };
+      }
+
+      batchSavingRef.current = true;
+      try {
+        const episodeCount = drafts.reduce((sum, d) => sum + d.episodes.length, 0);
+        const uniqueDates = new Set(drafts.map((d) => d.date));
+        const dateCount = uniqueDates.size;
+        const latestDate = Array.from(uniqueDates).sort().pop() ?? todayIso;
+        let savedIds: string[] = [];
+
+        if (!user && isDevPreviewDemo) {
+          const baseNow = Date.now();
+          const createdRecords: WorkLog[] = drafts.map((draft, idx) => {
+            const normalizedEps = draft.episodes.map((ep) => ({
+              id: ep.id || generateUid('ep'),
+              episodeNo: ep.episodeNo.trim(),
+              durationMin: ep.durationMin,
+              durationSec: ep.durationSec,
+              durationSeconds: ep.durationMin * 60 + ep.durationSec,
+            }));
+            return {
+              id: generateUid('demo'),
+              date: draft.date,
+              brand: draft.brand,
+              show: draft.show,
+              episodes: normalizedEps,
+              totalDurationSeconds: sumEpisodesDuration(draft.episodes),
+              creations: draft.creations,
+              corrections: draft.corrections,
+              extraCorrections: draft.extraCorrections,
+              description: draft.description,
+              createdAt: baseNow + idx,
+              updatedAt: baseNow + idx,
+            };
+          });
+          savedIds = createdRecords.map((r) => r.id);
+          setLogs((prev) =>
+            [...createdRecords, ...prev].sort((a, b) =>
+              b.date !== a.date ? b.date.localeCompare(a.date) : b.createdAt - a.createdAt
+            )
+          );
+        } else {
+          if (!user) {
+            return { ok: false, savedIds: [], episodeCount: 0, dateCount: 0 };
+          }
+          const createdRecords = await firestoreService.createWorkLogsBatch(
+            user.uid,
+            drafts
+          );
+          savedIds = createdRecords.map((r) => r.id);
+        }
+
+        const latestParsed = parseLocalIsoDate(latestDate);
+        setSelectedYear(latestParsed.getFullYear());
+        setSelectedMonth(latestParsed.getMonth());
+        setSelectedDateIso(latestDate);
+        setShowWholeMonth(dateCount > 1);
+
+        const idsToUndo = [...savedIds];
+        let undoTriggered = false;
+        const handleUndo = () => {
+          if (undoTriggered || idsToUndo.length === 0) return;
+          undoTriggered = true;
+          if (!user && isDevPreviewDemo) {
+            const removeSet = new Set(idsToUndo);
+            setLogs((prev) => prev.filter((item) => !removeSet.has(item.id)));
+            showToast('Undid auto-logged entries.');
+            return;
+          }
+          if (!user) return;
+          void firestoreService
+            .deleteWorkLogsBatch(user.uid, idsToUndo)
+            .then(() => {
+              showToast('Undid auto-logged entries.');
+            })
+            .catch(() => {
+              undoTriggered = false;
+              showToast('Could not undo auto-logged entries right now.');
+            });
+        };
+
+        showToast(
+          `Auto-logged ${episodeCount} ${episodeCount === 1 ? 'episode' : 'episodes'} across ${dateCount} ${dateCount === 1 ? 'date' : 'dates'}`,
+          {
+            label: 'Undo',
+            onClick: handleUndo,
+          }
+        );
+
+        return { ok: true, savedIds, episodeCount, dateCount };
+      } catch {
+        showToast('Could not auto-log entries. Please check your connection and try again.');
+        return { ok: false, savedIds: [], episodeCount: 0, dateCount: 0 };
+      } finally {
+        batchSavingRef.current = false;
+      }
+    },
+    [user, isDevPreviewDemo, settings.customBrands, todayIso, showToast]
+  );
+
   const handleConfirmDelete = useCallback(
     async (id: string) => {
       if (deletingRef.current) return;
@@ -1253,6 +1427,7 @@ export default function App() {
                     editingLog={null}
                     onAddBrand={handleAddBrand}
                     onSubmit={handleSubmitLog}
+                    onBatchCreateLogs={handleBatchCreateLogs}
                     onCancel={() => {
                       setActiveTab('dashboard');
                     }}
@@ -1392,6 +1567,9 @@ export default function App() {
                   isOpen={assistantOpen}
                   onClose={() => setAssistantOpen(false)}
                   contextSnapshot={assistantContext}
+                  brands={settings.customBrands}
+                  todayIso={todayIso}
+                  onBatchCreateLogs={handleBatchCreateLogs}
                   onNotify={showToast}
                 />
               </Suspense>

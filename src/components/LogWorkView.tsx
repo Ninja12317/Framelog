@@ -55,6 +55,13 @@ export interface ToastAction {
   onClick: () => void;
 }
 
+export interface BatchLogSaveResult {
+  ok: boolean;
+  savedIds: string[];
+  episodeCount: number;
+  dateCount: number;
+}
+
 interface LogWorkViewProps {
   logs: WorkLog[];
   brands: string[];
@@ -63,6 +70,7 @@ interface LogWorkViewProps {
   inSheet?: boolean;
   onAddBrand: (newBrand: string) => Promise<void>;
   onSubmit: (draft: WorkLogDraft, editingId: string | null) => Promise<boolean>;
+  onBatchCreateLogs?: (entries: ParsedWorkLogResult[]) => Promise<BatchLogSaveResult>;
   onCancel: () => void;
   onCelebrationDone?: () => void;
   onNotify?: (message: string, action?: ToastAction) => void;
@@ -92,6 +100,7 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
   inSheet = false,
   onAddBrand,
   onSubmit,
+  onBatchCreateLogs,
   onCancel,
   onCelebrationDone,
   onNotify,
@@ -1310,6 +1319,7 @@ export const LogWorkView: React.FC<LogWorkViewProps> = ({
             onCloneSetup={handleCloneSetup}
             onApplyVideoClips={handleApplyVideoClips}
             onApplyParsedText={handleApplyParsedText}
+            onBatchCreateLogs={onBatchCreateLogs}
           />
         </Suspense>
       )}

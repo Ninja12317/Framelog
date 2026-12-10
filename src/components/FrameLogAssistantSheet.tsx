@@ -15,9 +15,12 @@ import {
   sendAssistantChat,
   type AssistantChatMessage,
 } from '../utils/subqClient';
+import { formatDurationClock, parseLocalIsoDate } from '../utils/metrics';
+import type { ParsedWorkLogResult } from '../utils/quickTextParser';
 import { copyTextToClipboard } from '../utils/whatsappFormatter';
 import { useMotionPreference } from '../hooks/useMotionPreference';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import type { BatchLogSaveResult } from './LogWorkView';
 import { BottomSheet } from './BottomSheet';
 import { AssistantGeometricIcon } from './FrameLogAssistantFAB';
 
@@ -25,7 +28,34 @@ interface FrameLogAssistantSheetProps {
   isOpen: boolean;
   onClose: () => void;
   contextSnapshot: AssistantContextSnapshot;
+  brands: string[];
+  todayIso: string;
+  onBatchCreateLogs?: (entries: ParsedWorkLogResult[]) => Promise<BatchLogSaveResult>;
   onNotify: (message: string) => void;
+}
+
+function formatAssistantDateTag(iso?: string): string {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return 'Today';
+  const d = parseLocalIsoDate(iso);
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+function formatAssistantEpisodesLine(entry: ParsedWorkLogResult): string {
+  if (entry.episodes.length === 0) {
+    return entry.description || 'Logged update';
+  }
+  return entry.episodes
+    .map((ep, idx) => {
+      const label = ep.episodeNo || `Ep ${idx + 1}`;
+      const clock = formatDurationClock(ep.durationMin * 60 + ep.durationSec);
+      return `${label} (${clock})`;
+    })
+    .join(', ');
+}
+
+function countDistinctEntryDates(entries: ParsedWorkLogResult[], fallbackDate: string): number {
+  const unique = new Set(entries.map((e) => e.date || fallbackDate));
+  return Math.max(1, unique.size);
 }
 
 const STARTER_CHIPS: readonly string[] = [
@@ -105,6 +135,9 @@ export const FrameLogAssistantSheet: React.FC<FrameLogAssistantSheetProps> = ({
   isOpen,
   onClose,
   contextSnapshot,
+  brands,
+  todayIso,
+  onBatchCreateLogs,
   onNotify,
 }) => {
   const { isReducedMotion, triggerHaptic } = useMotionPreference();
@@ -119,11 +152,14 @@ export const FrameLogAssistantSheet: React.FC<FrameLogAssistantSheetProps> = ({
   const [imageBusy, setImageBusy] = useState(false);
   const [sending, setSending] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [loggingMsgId, setLoggingMsgId] = useState<string | null>(null);
+  const [loggedMsgCounts, setLoggedMsgCounts] = useState<Record<string, number>>({});
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const threadRef = useRef<HTMLDivElement | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const requestSeqRef = useRef(0);
+  const loggingLockRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     return () => {
@@ -180,9 +216,11 @@ export const FrameLogAssistantSheet: React.FC<FrameLogAssistantSheetProps> = ({
     const seq = ++requestSeqRef.current;
     setSending(true);
     try {
-      const reply = await sendAssistantChat({
+      const response = await sendAssistantChat({
         contextSnapshot,
         messages: historyForSend,
+        knownBrands: brands,
+        todayIso,
       });
       if (requestSeqRef.current !== seq) return;
       setMessages((prev) => [
@@ -190,7 +228,10 @@ export const FrameLogAssistantSheet: React.FC<FrameLogAssistantSheetProps> = ({
         {
           id: makeMessageId('asst'),
           role: 'assistant',
-          text: reply,
+          text: response.reply,
+          ...(response.parsedEntries && response.parsedEntries.length > 0
+            ? { parsedEntries: response.parsedEntries }
+            : {}),
           createdAt: Date.now(),
         },
       ]);
@@ -273,9 +314,33 @@ export const FrameLogAssistantSheet: React.FC<FrameLogAssistantSheetProps> = ({
     }
   };
 
+  const handleLogAssistantEntries = async (msg: AssistantChatMessage) => {
+    const entries = msg.parsedEntries;
+    if (!entries || entries.length === 0 || !onBatchCreateLogs) return;
+    if (loggedMsgCounts[msg.id] !== undefined || loggingLockRef.current.has(msg.id)) {
+      return;
+    }
+
+    loggingLockRef.current.add(msg.id);
+    setLoggingMsgId(msg.id);
+    try {
+      const result = await onBatchCreateLogs(entries);
+      if (result.ok) {
+        triggerHaptic([12, 35, 12]);
+        setLoggedMsgCounts((prev) => ({ ...prev, [msg.id]: result.dateCount }));
+      }
+    } finally {
+      loggingLockRef.current.delete(msg.id);
+      setLoggingMsgId((curr) => (curr === msg.id ? null : curr));
+    }
+  };
+
   const handleClearThread = () => {
     requestSeqRef.current += 1;
+    loggingLockRef.current.clear();
     setSending(false);
+    setLoggingMsgId(null);
+    setLoggedMsgCounts({});
     setMessages([]);
     setPendingImage(null);
     setInputText('');
@@ -422,8 +487,16 @@ export const FrameLogAssistantSheet: React.FC<FrameLogAssistantSheetProps> = ({
               }
 
               const isCopied = copiedId === msg.id;
+              const parsedEntries = msg.parsedEntries ?? [];
+              const hasParsedEntries = parsedEntries.length > 0;
+              const distinctDatesCount = hasParsedEntries
+                ? countDistinctEntryDates(parsedEntries, todayIso)
+                : 0;
+              const loggedDates = loggedMsgCounts[msg.id];
+              const isLoggingThis = loggingMsgId === msg.id;
+
               return (
-                <div key={msg.id} className="flex justify-start">
+                <div key={msg.id} className="flex flex-col items-start gap-2">
                   <div className="max-w-[92%] rounded-[20px] rounded-bl-md fl-nested px-3.5 py-3 space-y-2">
                     {renderFormattedReply(msg.text)}
                     <div className="pt-1 flex justify-end">
@@ -447,6 +520,77 @@ export const FrameLogAssistantSheet: React.FC<FrameLogAssistantSheetProps> = ({
                       </button>
                     </div>
                   </div>
+
+                  {hasParsedEntries && onBatchCreateLogs && (
+                    <div
+                      data-testid="assistant-parsed-entries-card"
+                      className="w-full max-w-[92%] rounded-[20px] fl-nested p-3 space-y-2.5 border border-[#5F6E00]/30 dark:border-[#E5F73B]/30"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] uppercase tracking-wider font-bold text-[#5F6E00] dark:text-[#E5F73B]">
+                          Detected {parsedEntries.length}{' '}
+                          {parsedEntries.length === 1 ? 'Entry' : 'Entries'} · {distinctDatesCount}{' '}
+                          {distinctDatesCount === 1 ? 'Date' : 'Dates'}
+                        </span>
+                      </div>
+
+                      <div className="max-h-40 overflow-y-auto overscroll-contain space-y-1 pr-0.5">
+                        {parsedEntries.map((entry, idx) => (
+                          <div
+                            key={`${msg.id}-entry-${idx}`}
+                            className="rounded-xl bg-white dark:bg-[#141418] border border-zinc-200/80 dark:border-white/[0.08] px-2.5 py-1.5 text-[11px] leading-snug"
+                          >
+                            <span className="font-mono font-bold text-[#5F6E00] dark:text-[#E5F73B]">
+                              {formatAssistantDateTag(entry.date || todayIso)}
+                            </span>
+                            <span className="text-zinc-400 dark:text-zinc-500"> · </span>
+                            <span className="font-bold text-zinc-950 dark:text-white">
+                              {entry.show || entry.brand || 'Untitled Show'}
+                            </span>
+                            <span className="text-zinc-400 dark:text-zinc-500"> · </span>
+                            <span className="font-mono text-zinc-600 dark:text-zinc-300 tabular-nums">
+                              {formatAssistantEpisodesLine(entry)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <button
+                        type="button"
+                        data-testid="assistant-log-all-btn"
+                        disabled={isLoggingThis || loggedDates !== undefined}
+                        onClick={() => void handleLogAssistantEntries(msg)}
+                        className={`w-full h-10 rounded-full font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors ${
+                          loggedDates !== undefined
+                            ? 'bg-emerald-500/15 border border-emerald-500/35 text-emerald-700 dark:text-emerald-300 cursor-default'
+                            : 'bg-[#E5F73B] hover:bg-[#D8EB2B] text-[#09090B] cursor-pointer disabled:opacity-50'
+                        }`}
+                      >
+                        {isLoggingThis ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                            <span>Logging...</span>
+                          </>
+                        ) : loggedDates !== undefined ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden="true" />
+                            <span>
+                              Logged {loggedDates} {loggedDates === 1 ? 'Date' : 'Dates'}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <Check className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden="true" />
+                            <span>
+                              {distinctDatesCount === 1
+                                ? 'Log 1 Date Directly'
+                                : `Log All ${distinctDatesCount} Dates Directly`}
+                            </span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })

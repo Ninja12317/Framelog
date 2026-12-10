@@ -222,6 +222,77 @@ function parseDateFromText(text: string, todayIso: string): { date?: string; exp
   return { date: undefined, explicit: false };
 }
 
+const MONTH_NAME_ALTERNATION = Object.keys(MONTH_NAME_MAP).join('|');
+const LEADING_DATE_PREFIX_REGEX = new RegExp(
+  `^(?:` +
+    `date\\s*[:\\-—–]\\s*[^\\n]+` +
+    `|20\\d{2}-\\d{2}-\\d{2}\\b` +
+    `|\\d{1,2}[/-]\\d{1,2}[/-]20\\d{2}\\b` +
+    `|\\d{1,2}(?:st|nd|rd|th)?\\s+(?:${MONTH_NAME_ALTERNATION})(?:,?\\s+20\\d{2})?\\b` +
+    `|(?:${MONTH_NAME_ALTERNATION})\\s+\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s+20\\d{2})?\\b` +
+    `|(?:yesterday|today)\\b(?=\\s*(?:[:\\-—–|]|$))` +
+  `)`,
+  'i'
+);
+
+/**
+ * Returns true if a single line starts a new date boundary block
+ * (e.g. "Date: 2026-12-02", "2026-12-02", "02/12/2026", "2 Dec", "Dec 2", "2nd Dec", "Yesterday", "Today",
+ * or "Daily Work Update — 02 Dec").
+ */
+function isDateBoundaryLine(rawLine: string, todayIso: string): boolean {
+  const cleaned = cleanLineMarkup(rawLine).replace(/^[•\-*\u2022]+\s*/, '').trim();
+  if (!cleaned) return false;
+
+  if (/^date\s*[:\-—–]\s*.+$/i.test(cleaned)) {
+    return parseDateFromText(cleaned, todayIso).explicit;
+  }
+
+  const dailyUpdateHeader = /^daily\s+work\s+update\s*[—–\-:|]\s*(.+)$/i.exec(cleaned);
+  if (dailyUpdateHeader) {
+    return parseDateFromText(dailyUpdateHeader[1], todayIso).explicit;
+  }
+
+  const prefixMatch = LEADING_DATE_PREFIX_REGEX.exec(cleaned);
+  if (!prefixMatch) return false;
+
+  return parseDateFromText(prefixMatch[0], todayIso).explicit;
+}
+
+function stripLeadingDatePrefix(line: string): string {
+  const stripped = line.replace(LEADING_DATE_PREFIX_REGEX, '').trim();
+  return stripped.replace(/^[\s\-—–:|•]+/, '').trim();
+}
+
+function normalizeCountFieldValue(rawValue: string): string | undefined {
+  const trimmed = rawValue.trim();
+  if (!trimmed || /^none$/i.test(trimmed) || /^null$/i.test(trimmed) || /^-$/.test(trimmed)) {
+    return undefined;
+  }
+  // Treat explicit numeric "0" as empty so UI doesn't clutter with zero-rework pills
+  if (/^0+$/.test(trimmed)) {
+    return undefined;
+  }
+  return trimmed;
+}
+
+function isOffDayChunkText(chunkText: string): boolean {
+  const withoutDateLines = chunkText
+    .split(/\r?\n/)
+    .map((l) => {
+      const cleaned = cleanLineMarkup(l);
+      if (/^date\s*[:\-—–]/i.test(cleaned)) return '';
+      return stripLeadingDatePrefix(cleaned);
+    })
+    .join(' ')
+    .trim();
+
+  if (!withoutDateLines) return true;
+  return /^(?:sunday|saturday|holiday|off|day\s*off|leave|no\s*work|rest|\-+)+$/i.test(
+    withoutDateLines
+  );
+}
+
 function parseDurationSnippet(snippet: string): { durationMin: number; durationSec: number } | null {
   const s = snippet.trim();
   if (!s) return null;
@@ -319,49 +390,133 @@ export function parseQuickWorkText(
       continue;
     }
 
+    // Skip explicit Date header lines (date is already extracted above)
+    if (/^date\s*[:\-—–]/i.test(line)) {
+      continue;
+    }
+
+    // Skip empty labeled lines (e.g. "Brand:" or "Notes:")
+    if (
+      /^(?:brand|platform|show|series|creations?|corrections?|extra\s+corrections?|revisions?|description|notes?|remarks?)\s*[:\-—]\s*$/i.test(
+        line
+      )
+    ) {
+      continue;
+    }
+
+    // Pipe-separated metadata line: e.g. "Creations: 1 | Corrections: 0 | Extra Corrections: 0"
+    if (
+      line.includes('|') &&
+      /(?:creations?|corrections?|extra\s+corrections?|revisions?|brand|show|notes?)\s*[:\-—]/i.test(
+        line
+      )
+    ) {
+      const parts = line
+        .split('|')
+        .map((p) => p.trim())
+        .filter(Boolean);
+      let matchedAnyPipeField = false;
+      for (const part of parts) {
+        const extraM = /^extra\s+corrections?\s*[:\-—]\s*(.*)$/i.exec(part);
+        if (extraM) {
+          const val = normalizeCountFieldValue(extraM[1]);
+          if (val !== undefined) extraCorrections = val;
+          matchedAnyPipeField = true;
+          continue;
+        }
+        const corrM = /^(?:corrections?|revisions?)\s*[:\-—]\s*(.*)$/i.exec(part);
+        if (corrM) {
+          const val = normalizeCountFieldValue(corrM[1]);
+          if (val !== undefined) corrections = val;
+          matchedAnyPipeField = true;
+          continue;
+        }
+        const creatM = /^creations?\s*[:\-—]\s*(.*)$/i.exec(part);
+        if (creatM) {
+          const val = normalizeCountFieldValue(creatM[1]);
+          if (val !== undefined) creations = val;
+          matchedAnyPipeField = true;
+          continue;
+        }
+        const bM = /^(?:brand|platform)\s*[:\-—]\s*(.+)$/i.exec(part);
+        if (bM && bM[1].trim()) {
+          brand = bM[1].trim();
+          matchedAnyPipeField = true;
+          continue;
+        }
+        const sM = /^(?:show|series)\s*[:\-—]\s*(.+)$/i.exec(part);
+        if (sM && sM[1].trim()) {
+          show = sM[1].trim();
+          matchedAnyPipeField = true;
+          continue;
+        }
+        const dM = /^(?:description|notes?|remarks?)\s*[:\-—]\s*(.+)$/i.exec(part);
+        if (dM && dM[1].trim()) {
+          description = dM[1].trim();
+          matchedAnyPipeField = true;
+        }
+      }
+      if (matchedAnyPipeField) {
+        continue;
+      }
+    }
+
     // Labeled metadata lines
     const brandField = /^(?:brand|platform)\s*[:\-—]\s*(.+)$/i.exec(line);
     if (brandField && brandField[1].trim()) {
-      brand = brandField[1].trim();
+      const bVal = brandField[1].trim();
+      if (!/^none$/i.test(bVal) && !/^n\/a$/i.test(bVal) && bVal !== '-') {
+        brand = bVal;
+      }
       continue;
     }
 
     const showField = /^(?:show|series)\s*[:\-—]\s*(.+)$/i.exec(line);
     if (showField && showField[1].trim()) {
-      show = showField[1].trim();
+      const sVal = showField[1].trim();
+      if (!/^none$/i.test(sVal) && sVal !== '-') {
+        show = sVal;
+      }
       continue;
     }
 
     const extraCorrField = /^extra\s+corrections?\s*[:\-—]\s*(.+)$/i.exec(line);
     if (extraCorrField && extraCorrField[1].trim()) {
-      extraCorrections = extraCorrField[1].trim();
+      const val = normalizeCountFieldValue(extraCorrField[1]);
+      if (val !== undefined) extraCorrections = val;
       continue;
     }
 
     const corrField = /^(?:corrections?|revisions?)\s*[:\-—]\s*(.+)$/i.exec(line);
     if (corrField && corrField[1].trim()) {
-      corrections = corrField[1].trim();
+      const val = normalizeCountFieldValue(corrField[1]);
+      if (val !== undefined) corrections = val;
       continue;
     }
 
     const creatField = /^creations?\s*[:\-—]\s*(.+)$/i.exec(line);
     if (creatField && creatField[1].trim()) {
-      creations = creatField[1].trim();
+      const val = normalizeCountFieldValue(creatField[1]);
+      if (val !== undefined) creations = val;
       continue;
     }
 
     const descField = /^(?:description|notes?|remarks?)\s*[:\-—]\s*(.+)$/i.exec(line);
     if (descField && descField[1].trim()) {
-      description = descField[1].trim();
+      const dVal = descField[1].trim();
+      if (!/^none$/i.test(dVal) && dVal !== '-') {
+        description = dVal;
+      }
       continue;
     }
 
-    // Check for "Brand — Show" or "Brand - Show" header line (not starting with Ep / bullet / digit)
+    // Check for "Brand — Show" or "Brand - Show" header line (not starting with Ep / bullet / digit / date)
     if (
       !brand &&
       !show &&
       !/^[•\-\d]/.test(line) &&
-      !/^(?:ep|episode)\b/i.test(line)
+      !/^(?:ep|episode)\b/i.test(line) &&
+      !isDateBoundaryLine(line, options.todayIso)
     ) {
       const dashHeader = /^([A-Za-z0-9 &.'/+]{2,30})\s*(?:—|–|\s-\s|\|)\s*([A-Za-z0-9 &.'/:+-]{2,60})$/.exec(
         line
@@ -411,6 +566,27 @@ export function parseQuickWorkText(
             start: mm.index,
             after: mm.index + mm[0].length,
           });
+        }
+
+        if (!show && markers.length > 0 && markers[0].start > 0) {
+          const beforeFirstEp = stripLeadingDatePrefix(seg.slice(0, markers[0].start))
+            .replace(/^[•\-*\s]+/, '')
+            .replace(/[\s\-—–:|,]+$/, '')
+            .trim();
+          if (
+            beforeFirstEp.length >= 2 &&
+            beforeFirstEp.length <= 60 &&
+            /[a-zA-Z]/.test(beforeFirstEp) &&
+            !parseDurationSnippet(beforeFirstEp) &&
+            !/^(?:sample|test|total|date|brand|show|notes?)$/i.test(beforeFirstEp)
+          ) {
+            const matchedKnownBrand = options.knownBrands.find(
+              (b) => b.trim().toLowerCase() === beforeFirstEp.toLowerCase()
+            );
+            if (!matchedKnownBrand) {
+              show = beforeFirstEp;
+            }
+          }
         }
 
         for (let mIdx = 0; mIdx < markers.length; mIdx += 1) {
@@ -504,6 +680,16 @@ export function parseQuickWorkText(
     }
   }
 
+  if (show && !brand && options.knownShows.length > 0) {
+    const exactShow = options.knownShows.find(
+      (s) => s.show.trim().toLowerCase() === show!.trim().toLowerCase()
+    );
+    if (exactShow) {
+      show = exactShow.show.trim();
+      brand = exactShow.brand.trim();
+    }
+  }
+
   if (!brand && options.knownBrands.length > 0) {
     const sortedBrands = [...options.knownBrands]
       .filter((b) => b.trim().length >= 2)
@@ -547,4 +733,91 @@ export function parseQuickWorkText(
     description,
     hasAnyMatch,
   };
+}
+
+/**
+ * Multi-date local parser for pasted text containing one or more date blocks
+ * (e.g. "Date: 2026-12-02", "2026-12-02", "02/12/2026", "2 Dec", "Dec 2", "2nd Dec", "Yesterday", "Today").
+ * Splits at date boundary lines and parses each chunk independently.
+ * Single-date pastes cleanly return a 1-item array so single-date Quick Paste form auto-fill stays intact.
+ */
+export function parseMultiDateQuickText(
+  rawText: string,
+  knownBrands: string[],
+  knownShows: Array<{ brand: string; show: string }>,
+  todayIso: string
+): ParsedWorkLogResult[] {
+  const trimmed = rawText.trim();
+  if (!trimmed) return [];
+
+  const options: QuickParseOptions = { knownBrands, knownShows, todayIso };
+  const lines = trimmed.split(/\r?\n/);
+
+  const chunks: string[][] = [];
+  let currentChunk: string[] = [];
+  let currentChunkHasDateBoundary = false;
+
+  for (const rawLine of lines) {
+    const lineTrimmed = rawLine.trim();
+    if (!lineTrimmed) {
+      if (currentChunk.length > 0) {
+        currentChunk.push('');
+      }
+      continue;
+    }
+
+    if (isDateBoundaryLine(lineTrimmed, todayIso)) {
+      const hasMeaningfulExisting =
+        currentChunkHasDateBoundary ||
+        currentChunk.some((l) => l.trim().length > 0);
+      if (hasMeaningfulExisting && currentChunk.some((l) => l.trim().length > 0)) {
+        chunks.push(currentChunk);
+        currentChunk = [];
+      }
+      currentChunk.push(lineTrimmed);
+      currentChunkHasDateBoundary = true;
+      continue;
+    }
+
+    currentChunk.push(lineTrimmed);
+  }
+
+  if (currentChunk.some((l) => l.trim().length > 0)) {
+    chunks.push(currentChunk);
+  }
+
+  // Single-chunk fallback preserves exact single-date Quick Paste behavior
+  if (chunks.length <= 1) {
+    const single = parseQuickWorkText(trimmed, options);
+    return single.hasAnyMatch ? [single] : [];
+  }
+
+  const results: ParsedWorkLogResult[] = [];
+  for (const chunkLines of chunks) {
+    const chunkText = chunkLines.join('\n').trim();
+    if (!chunkText || isOffDayChunkText(chunkText)) continue;
+
+    const parsed = parseQuickWorkText(chunkText, options);
+    const hasLoggablePayload = Boolean(
+      parsed.episodes.length > 0 ||
+        parsed.show ||
+        parsed.creations ||
+        parsed.corrections ||
+        parsed.extraCorrections ||
+        parsed.description
+    );
+    if (!parsed.hasAnyMatch || !hasLoggablePayload) continue;
+
+    results.push({
+      ...parsed,
+      date: parsed.date ?? todayIso,
+    });
+  }
+
+  if (results.length === 0) {
+    const fallback = parseQuickWorkText(trimmed, options);
+    return fallback.hasAnyMatch ? [fallback] : [];
+  }
+
+  return results;
 }

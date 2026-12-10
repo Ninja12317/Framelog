@@ -6,6 +6,7 @@ import {
   INSIGHTS_COACH_TTL_MS,
   formatCacheAgeLabel,
   normalizeSubqLogToParsedResult,
+  normalizeSubqMultiLogToParsedResults,
   prepareAssistantMessagesForPayload,
   readAiAssistEnabled,
   readCachedInsightsCoach,
@@ -82,6 +83,55 @@ test('normalizeSubqLogToParsedResult clamps durations, carries >=60 seconds, and
   assert.equal(invalidDate.date, undefined);
   assert.equal(invalidDate.dateExplicit, false);
   assert.equal(invalidDate.hasAnyMatch, false);
+});
+
+test('normalizeSubqMultiLogToParsedResults normalizes multi-date arrays, numeric counts, and legacy single objects', () => {
+  const multi = normalizeSubqMultiLogToParsedResults({
+    entries: [
+      {
+        date: '2026-12-02',
+        brand: 'KukuFM',
+        show: 'Rahasya Nagar',
+        episodes: [{ episodeNo: 'Ep 1', minutes: 1, seconds: 35 }],
+        creations: 1,
+        corrections: 0,
+        extraCorrections: 0,
+      },
+      {
+        date: '2026-12-04',
+        show: 'Night Signal',
+        episodes: [
+          { episodeNo: 'Ep 4', minutes: 1, seconds: 40 },
+          { episodeNo: 'Ep 5', minutes: 0, seconds: 45 },
+        ],
+        creations: 2,
+        corrections: 1,
+      },
+      {
+        date: '2026-12-06',
+        episodes: [],
+      },
+    ],
+  });
+
+  assert.equal(multi.length, 2);
+  assert.equal(multi[0]?.date, '2026-12-02');
+  assert.equal(multi[0]?.creations, '1');
+  assert.equal(multi[0]?.corrections, undefined);
+  assert.equal(multi[0]?.extraCorrections, undefined);
+  assert.equal(multi[1]?.date, '2026-12-04');
+  assert.equal(multi[1]?.episodes.length, 2);
+  assert.equal(multi[1]?.corrections, '1');
+
+  const legacy = normalizeSubqMultiLogToParsedResults({
+    date: '2026-12-08',
+    brand: 'Story TV',
+    show: 'Mahabharat AI',
+    episodes: [{ episodeNo: 'Ep 9', minutes: 2, seconds: 10 }],
+  });
+  assert.equal(legacy.length, 1);
+  assert.equal(legacy[0]?.date, '2026-12-08');
+  assert.equal(legacy[0]?.show, 'Mahabharat AI');
 });
 
 test('Insights Coach cache respects userKey and 24-hour TTL', () => {

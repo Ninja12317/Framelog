@@ -16,12 +16,13 @@ import {
 } from 'lucide-react';
 import type { WorkLog } from '../types/workLog';
 import type { CloneSetupSource, RecentShowQuickFill } from '../utils/episodeUtils';
-import { formatDurationClock } from '../utils/metrics';
+import { formatDurationClock, parseLocalIsoDate } from '../utils/metrics';
 import {
   readMultipleVideoClips,
   type ParsedVideoClipResult,
 } from '../utils/videoMetadataReader';
 import {
+  parseMultiDateQuickText,
   parseQuickWorkText,
   type ParsedWorkLogResult,
 } from '../utils/quickTextParser';
@@ -30,10 +31,35 @@ import {
   screenshotToLog,
   smartParseWithAi,
 } from '../utils/subqClient';
+import type { BatchLogSaveResult } from './LogWorkView';
 import { useAiAssist } from '../hooks/useAiAssist';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { useMotionPreference } from '../hooks/useMotionPreference';
 import { BottomSheet } from './BottomSheet';
+
+function formatShortDateBadge(iso?: string): string {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return 'Today';
+  const d = parseLocalIsoDate(iso);
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+function countUniqueEntryDates(entries: ParsedWorkLogResult[], fallbackDate: string): number {
+  const dates = new Set(entries.map((e) => e.date || fallbackDate));
+  return Math.max(1, dates.size);
+}
+
+function formatCompactEpisodeList(entry: ParsedWorkLogResult): string {
+  if (entry.episodes.length === 0) {
+    return entry.description || 'Logged update';
+  }
+  return entry.episodes
+    .map((ep, idx) => {
+      const label = ep.episodeNo || `Ep ${idx + 1}`;
+      const clock = formatDurationClock(ep.durationMin * 60 + ep.durationSec);
+      return `${label} (${clock})`;
+    })
+    .join(', ');
+}
 
 type FastToolView = 'grid' | 'video' | 'voice' | 'paste' | 'recent';
 
@@ -96,6 +122,7 @@ interface FastInputSheetProps {
     parsed: ParsedWorkLogResult,
     source: 'clipboard' | 'paste' | 'voice' | 'screenshot'
   ) => void;
+  onBatchCreateLogs?: (entries: ParsedWorkLogResult[]) => Promise<BatchLogSaveResult>;
 }
 
 export const FastInputSheet: React.FC<FastInputSheetProps> = ({
@@ -110,17 +137,19 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
   onCloneSetup,
   onApplyVideoClips,
   onApplyParsedText,
+  onBatchCreateLogs,
 }) => {
   const { isReducedMotion, triggerHaptic } = useMotionPreference();
   const { aiEnabled, toggleAiEnabled } = useAiAssist();
   const isOnline = useOnlineStatus();
   const [view, setView] = useState<FastToolView>('grid');
+  const [savingBatch, setSavingBatch] = useState(false);
 
   // Screenshot-to-Log state
   const screenshotInputRef = useRef<HTMLInputElement | null>(null);
   const [screenshotBusy, setScreenshotBusy] = useState(false);
   const [screenshotError, setScreenshotError] = useState<string | null>(null);
-  const [screenshotParsed, setScreenshotParsed] = useState<ParsedWorkLogResult | null>(null);
+  const [screenshotEntries, setScreenshotEntries] = useState<ParsedWorkLogResult[]>([]);
   const [screenshotFileName, setScreenshotFileName] = useState<string | null>(null);
 
   // Video Auto-Read state
@@ -157,7 +186,7 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
   const [pasteAiFallbackUsed, setPasteAiFallbackUsed] = useState(false);
   const [aiPasteState, setAiPasteState] = useState<{
     text: string;
-    parsed: ParsedWorkLogResult;
+    entries: ParsedWorkLogResult[];
   } | null>(null);
   const pasteParseSeqRef = useRef(0);
 
@@ -191,9 +220,10 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
     if (!isOpen) {
       stopVoiceRecognition();
       setView('grid');
+      setSavingBatch(false);
       setScreenshotBusy(false);
       setScreenshotError(null);
-      setScreenshotParsed(null);
+      setScreenshotEntries([]);
       setScreenshotFileName(null);
       setVideoClips([]);
       setReadingVideos(false);
@@ -219,7 +249,7 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
     if (!aiEnabled) {
       voiceParseSeqRef.current += 1;
       pasteParseSeqRef.current += 1;
-      setScreenshotParsed(null);
+      setScreenshotEntries([]);
       setScreenshotError(null);
       setScreenshotBusy(false);
       setAiParsingVoice(false);
@@ -259,23 +289,18 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
     return parsedVoicePreview;
   }, [aiEnabled, aiVoiceState, voiceTranscript, parsedVoicePreview]);
 
-  const parsedPastePreview = useMemo(
-    () =>
-      parseQuickWorkText(pasteText, {
-        knownBrands: brands,
-        knownShows,
-        todayIso,
-      }),
+  const parsedPasteEntries = useMemo(
+    () => parseMultiDateQuickText(pasteText, brands, knownShows, todayIso),
     [pasteText, brands, knownShows, todayIso]
   );
 
-  const effectivePastePreview = useMemo(() => {
+  const effectivePasteEntries = useMemo(() => {
     const trimmed = pasteText.trim();
     if (aiEnabled && aiPasteState && aiPasteState.text === trimmed) {
-      return aiPasteState.parsed;
+      return aiPasteState.entries;
     }
-    return parsedPastePreview;
-  }, [aiEnabled, aiPasteState, pasteText, parsedPastePreview]);
+    return parsedPasteEntries;
+  }, [aiEnabled, aiPasteState, pasteText, parsedPasteEntries]);
 
   // Debounced AI parse for Quick Paste when AI Assist is ON & online
   useEffect(() => {
@@ -307,10 +332,10 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
         knownShows,
         todayIso,
       })
-        .then((parsed) => {
+        .then((entries) => {
           if (pasteParseSeqRef.current !== seq) return;
-          if (parsed.hasAnyMatch) {
-            setAiPasteState({ text: trimmed, parsed });
+          if (entries.length > 0) {
+            setAiPasteState({ text: trimmed, entries });
           } else {
             setAiPasteState(null);
           }
@@ -330,14 +355,14 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
     return () => window.clearTimeout(timer);
   }, [isOpen, view, pasteText, aiEnabled, isOnline, brands, knownShows, todayIso, aiPasteState?.text]);
 
-  // 0. Screenshot-to-Log handler (Multimodal Vision)
+  // 0. Screenshot-to-Log handler (Multimodal Vision — supports single & multi-date sheets)
   const handleSelectScreenshot = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
 
     setScreenshotError(null);
-    setScreenshotParsed(null);
+    setScreenshotEntries([]);
     setScreenshotFileName(file.name);
 
     if (!isOnline) {
@@ -348,19 +373,19 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
     setScreenshotBusy(true);
     try {
       const imageDataUri = await compressImageForSubq(file, 1024, 0.78);
-      const parsed = await screenshotToLog({
+      const entries = await screenshotToLog({
         imageDataUri,
         knownBrands: brands,
         knownShows,
         todayIso,
       });
 
-      if (!parsed.hasAnyMatch) {
+      if (entries.length === 0) {
         setScreenshotError('No episode details detected in that image. Try a clearer crop or Quick Paste.');
         return;
       }
 
-      setScreenshotParsed(parsed);
+      setScreenshotEntries(entries);
       triggerHaptic(10);
     } catch (err) {
       setScreenshotError(
@@ -408,16 +433,17 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
     setVoiceAiFallbackUsed(false);
 
     try {
-      const parsed = await smartParseWithAi({
+      const entries = await smartParseWithAi({
         text: trimmed,
         knownBrands: brands,
         knownShows,
         todayIso,
       });
       if (voiceParseSeqRef.current !== seq) return null;
-      if (parsed.hasAnyMatch) {
-        setAiVoiceState({ text: trimmed, parsed });
-        return parsed;
+      const first = entries[0];
+      if (first && first.hasAnyMatch) {
+        setAiVoiceState({ text: trimmed, parsed: first });
+        return first;
       }
       setAiVoiceState(null);
       return null;
@@ -509,44 +535,67 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
     }
   };
 
+  const handleBatchAutoLog = async (entries: ParsedWorkLogResult[]): Promise<boolean> => {
+    if (savingBatch || entries.length === 0 || !onBatchCreateLogs) return false;
+    setSavingBatch(true);
+    try {
+      const res = await onBatchCreateLogs(entries);
+      if (res.ok) {
+        triggerHaptic([12, 35, 12]);
+        onClose();
+        return true;
+      }
+      return false;
+    } finally {
+      setSavingBatch(false);
+    }
+  };
+
   // 3. 1-Tap Clipboard Paste handler (runs directly on user tap gesture)
   const handleQuickPasteCardTap = async () => {
+    if (readingClipboard || savingBatch) return;
     setPasteNotice(null);
 
     if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
       setReadingClipboard(true);
       try {
-        const clipText = await navigator.clipboard.readText();
+        const clipText = await Promise.race<string>([
+          navigator.clipboard.readText(),
+          new Promise<string>((_, reject) =>
+            window.setTimeout(() => reject(new Error('Clipboard read timed out')), 1500)
+          ),
+        ]);
         const trimmed = clipText.trim();
         if (trimmed) {
-          let parsed: ParsedWorkLogResult | null = null;
+          let entries: ParsedWorkLogResult[] = [];
           if (aiEnabled && isOnline) {
             try {
-              const aiParsed = await smartParseWithAi({
+              const aiEntries = await smartParseWithAi({
                 text: trimmed,
                 knownBrands: brands,
                 knownShows,
                 todayIso,
               });
-              if (aiParsed.hasAnyMatch) {
-                parsed = aiParsed;
+              if (aiEntries.length > 0) {
+                entries = aiEntries;
               }
             } catch {
-              // Automatically fall back to local quickTextParser
+              // Automatically fall back to local parseMultiDateQuickText
             }
           }
 
-          if (!parsed) {
-            parsed = parseQuickWorkText(trimmed, {
-              knownBrands: brands,
-              knownShows,
-              todayIso,
-            });
+          if (entries.length === 0) {
+            entries = parseMultiDateQuickText(trimmed, brands, knownShows, todayIso);
           }
 
-          if (parsed.hasAnyMatch) {
+          if (entries.length >= 2 && onBatchCreateLogs) {
+            await handleBatchAutoLog(entries);
+            return;
+          }
+
+          if (entries.length === 1 && entries[0].hasAnyMatch) {
             triggerHaptic(12);
-            onApplyParsedText(parsed, 'clipboard');
+            onApplyParsedText(entries[0], 'clipboard');
             onClose();
             return;
           }
@@ -596,10 +645,11 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
   };
 
   const handleApplyQuickPaste = async () => {
+    if (savingBatch) return;
     const trimmed = pasteText.trim();
     if (!trimmed) return;
 
-    let resultToApply = effectivePastePreview;
+    let entriesToApply = effectivePasteEntries;
     if (
       aiEnabled &&
       isOnline &&
@@ -609,15 +659,15 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
       const seq = ++pasteParseSeqRef.current;
       setAiParsingPaste(true);
       try {
-        const aiRes = await smartParseWithAi({
+        const aiEntries = await smartParseWithAi({
           text: trimmed,
           knownBrands: brands,
           knownShows,
           todayIso,
         });
-        if (pasteParseSeqRef.current === seq && aiRes.hasAnyMatch) {
-          setAiPasteState({ text: trimmed, parsed: aiRes });
-          resultToApply = aiRes;
+        if (pasteParseSeqRef.current === seq && aiEntries.length > 0) {
+          setAiPasteState({ text: trimmed, entries: aiEntries });
+          entriesToApply = aiEntries;
         }
       } catch {
         if (pasteParseSeqRef.current === seq) {
@@ -630,13 +680,18 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
       }
     }
 
-    if (!resultToApply.hasAnyMatch) {
+    if (entriesToApply.length === 0) {
       setPasteNotice('Could not detect episode details — add show, Ep no., or duration.');
       return;
     }
 
+    if (entriesToApply.length >= 2 && onBatchCreateLogs) {
+      await handleBatchAutoLog(entriesToApply);
+      return;
+    }
+
     triggerHaptic(12);
-    onApplyParsedText(resultToApply, 'paste');
+    onApplyParsedText(entriesToApply[0], 'paste');
     onClose();
   };
 
@@ -803,11 +858,11 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
-                  {(screenshotParsed || screenshotError) && !screenshotBusy && (
+                  {(screenshotEntries.length > 0 || screenshotError) && !screenshotBusy && (
                     <button
                       type="button"
                       onClick={() => {
-                        setScreenshotParsed(null);
+                        setScreenshotEntries([]);
                         setScreenshotError(null);
                         setScreenshotFileName(null);
                       }}
@@ -820,11 +875,15 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
                   <button
                     type="button"
                     data-testid="fast-screenshot-pick-btn"
-                    disabled={screenshotBusy}
+                    disabled={screenshotBusy || savingBatch}
                     onClick={() => screenshotInputRef.current?.click()}
                     className="h-9 px-3.5 rounded-full bg-[#111114] dark:bg-[#23232A] hover:bg-zinc-800 dark:hover:bg-[#2C2C35] text-white border border-zinc-800 dark:border-white/12 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
                   >
-                    {screenshotBusy ? 'Scanning...' : screenshotParsed ? 'Replace' : 'Upload'}
+                    {screenshotBusy
+                      ? 'Scanning...'
+                      : screenshotEntries.length > 0
+                      ? 'Replace'
+                      : 'Upload'}
                   </button>
                 </div>
               </div>
@@ -835,21 +894,88 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
                 </p>
               )}
 
-              {screenshotParsed && screenshotParsed.hasAnyMatch && (
+              {screenshotEntries.length === 1 && screenshotEntries[0].hasAnyMatch && (
                 <div className="pt-2 border-t border-zinc-200/80 dark:border-white/[0.08] space-y-2.5">
-                  {renderParsedChips(screenshotParsed)}
+                  {renderParsedChips(screenshotEntries[0])}
                   <button
                     type="button"
                     data-testid="fast-screenshot-fill-btn"
                     onClick={() => {
                       triggerHaptic(12);
-                      onApplyParsedText(screenshotParsed, 'screenshot');
+                      onApplyParsedText(screenshotEntries[0], 'screenshot');
                       onClose();
                     }}
                     className="w-full h-11 rounded-full bg-[#E5F73B] hover:bg-[#D8EB2B] text-[#09090B] font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
                     <Check className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
                     <span>Fill Log Form</span>
+                  </button>
+                </div>
+              )}
+
+              {screenshotEntries.length >= 2 && (
+                <div
+                  data-testid="fast-screenshot-multi-preview"
+                  className="pt-2.5 border-t border-zinc-200/80 dark:border-white/[0.08] space-y-2.5"
+                >
+                  <div className="max-h-52 overflow-y-auto overscroll-contain space-y-1.5 pr-0.5">
+                    {screenshotEntries.map((entry, idx) => (
+                      <div
+                        key={`${entry.date ?? todayIso}-${entry.show ?? ''}-${idx}`}
+                        data-testid={`fast-screenshot-entry-${idx}`}
+                        className="rounded-2xl bg-white dark:bg-[#141418] border border-zinc-200/85 dark:border-white/[0.08] px-3 py-2 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0 text-[11px] leading-snug">
+                          <span className="font-mono font-bold text-[#5F6E00] dark:text-[#E5F73B]">
+                            {formatShortDateBadge(entry.date || todayIso)}
+                          </span>
+                          <span className="text-zinc-400 dark:text-zinc-500"> · </span>
+                          <span className="font-bold text-zinc-950 dark:text-white">
+                            {entry.show || entry.brand || 'Untitled Show'}
+                          </span>
+                          <span className="text-zinc-400 dark:text-zinc-500"> · </span>
+                          <span className="font-mono text-zinc-600 dark:text-zinc-300 tabular-nums">
+                            {formatCompactEpisodeList(entry)}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setScreenshotEntries((prev) =>
+                              prev.filter((_, removeIdx) => removeIdx !== idx)
+                            )
+                          }
+                          aria-label={`Remove ${entry.show || 'entry'} on ${formatShortDateBadge(
+                            entry.date || todayIso
+                          )}`}
+                          className="w-6 h-6 rounded-full text-zinc-400 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-white/10 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                        >
+                          <X className="w-3 h-3" aria-hidden="true" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    data-testid="fast-screenshot-autolog-btn"
+                    disabled={savingBatch || !onBatchCreateLogs}
+                    onClick={() => void handleBatchAutoLog(screenshotEntries)}
+                    className="w-full h-11 rounded-full bg-[#E5F73B] hover:bg-[#D8EB2B] text-[#09090B] font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {savingBatch ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                        <span>Logging Dates...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Check className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
+                        <span>
+                          Auto-Log All {countUniqueEntryDates(screenshotEntries, todayIso)} Dates
+                        </span>
+                      </>
+                    )}
                   </button>
                 </div>
               )}
@@ -1248,11 +1374,16 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
             />
           </div>
 
-          {(aiParsingPaste || effectivePastePreview.hasAnyMatch || pasteAiFallbackUsed) && (
+          {(aiParsingPaste || effectivePasteEntries.length > 0 || pasteAiFallbackUsed) && (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="block text-[10px] uppercase tracking-wider font-bold text-zinc-500 dark:text-zinc-400">
-                  Detected Fields
+                  {effectivePasteEntries.length >= 2
+                    ? `Detected ${effectivePasteEntries.length} Entries · ${countUniqueEntryDates(
+                        effectivePasteEntries,
+                        todayIso
+                      )} Dates`
+                    : 'Detected Fields'}
                 </span>
                 {aiParsingPaste ? (
                   <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#5F6E00] dark:text-[#E5F73B]">
@@ -1265,26 +1396,67 @@ export const FastInputSheet: React.FC<FastInputSheetProps> = ({
                   </span>
                 ) : null}
               </div>
-              {renderParsedChips(effectivePastePreview)}
+
+              {effectivePasteEntries.length === 1 && renderParsedChips(effectivePasteEntries[0])}
+
+              {effectivePasteEntries.length >= 2 && (
+                <div
+                  data-testid="fast-paste-multi-preview"
+                  className="max-h-44 overflow-y-auto overscroll-contain space-y-1.5 pr-0.5"
+                >
+                  {effectivePasteEntries.map((entry, idx) => (
+                    <div
+                      key={`${entry.date ?? todayIso}-${entry.show ?? ''}-${idx}`}
+                      className="rounded-2xl fl-nested px-3 py-2 text-[11px] leading-snug"
+                    >
+                      <span className="font-mono font-bold text-[#5F6E00] dark:text-[#E5F73B]">
+                        {formatShortDateBadge(entry.date || todayIso)}
+                      </span>
+                      <span className="text-zinc-400 dark:text-zinc-500"> · </span>
+                      <span className="font-bold text-zinc-950 dark:text-white">
+                        {entry.show || entry.brand || 'Untitled Show'}
+                      </span>
+                      <span className="text-zinc-400 dark:text-zinc-500"> · </span>
+                      <span className="font-mono text-zinc-600 dark:text-zinc-300 tabular-nums">
+                        {formatCompactEpisodeList(entry)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
           <button
             type="button"
+            data-testid="fast-paste-apply-btn"
             disabled={
               aiParsingPaste ||
+              savingBatch ||
               !(
-                effectivePastePreview.hasAnyMatch ||
+                effectivePasteEntries.length > 0 ||
                 (aiEnabled && isOnline && pasteText.trim().length > 0 && !pasteAiFallbackUsed)
               )
             }
             onClick={() => void handleApplyQuickPaste()}
             className="w-full h-12 rounded-full bg-[#E5F73B] hover:bg-[#D8EB2B] text-[#09090B] font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-40"
           >
-            {aiParsingPaste ? (
+            {savingBatch ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                <span>Auto-Logging Dates...</span>
+              </>
+            ) : aiParsingPaste ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                 <span>Parsing with AI...</span>
+              </>
+            ) : effectivePasteEntries.length >= 2 && onBatchCreateLogs ? (
+              <>
+                <Zap className="w-4 h-4" aria-hidden="true" />
+                <span>
+                  Auto-Log All {countUniqueEntryDates(effectivePasteEntries, todayIso)} Dates
+                </span>
               </>
             ) : (
               <>

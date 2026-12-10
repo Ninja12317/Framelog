@@ -1,6 +1,10 @@
 import type { AssistantContextSnapshot } from './assistantContext';
 import { clampMinutes, clampSeconds } from './metrics';
-import type { ParsedEpisodeInput, ParsedWorkLogResult } from './quickTextParser';
+import {
+  parseMultiDateQuickText,
+  type ParsedEpisodeInput,
+  type ParsedWorkLogResult,
+} from './quickTextParser';
 
 export const AI_ASSIST_STORAGE_KEY = 'framelog_ai_enabled';
 export const AI_ASSIST_CHANGE_EVENT = 'framelog:ai-assist-change';
@@ -14,6 +18,7 @@ export interface AssistantChatMessage {
   role: 'user' | 'assistant';
   text: string;
   imageDataUri?: string;
+  parsedEntries?: ParsedWorkLogResult[];
   createdAt: number;
   isError?: boolean;
 }
@@ -37,10 +42,27 @@ export interface SubqStructuredLogResponse {
   brand?: string;
   show?: string;
   episodes: SubqStructuredEpisode[];
-  creations?: string;
-  corrections?: string;
-  extraCorrections?: string;
+  creations?: number | string;
+  corrections?: number | string;
+  extraCorrections?: number | string;
   description?: string;
+}
+
+export interface SubqMultiLogResponse {
+  entries?: SubqStructuredLogResponse[];
+  date?: string;
+  brand?: string;
+  show?: string;
+  episodes?: SubqStructuredEpisode[];
+  creations?: number | string;
+  corrections?: number | string;
+  extraCorrections?: number | string;
+  description?: string;
+}
+
+export interface AssistantChatResponse {
+  reply: string;
+  parsedEntries?: ParsedWorkLogResult[];
 }
 
 export interface CoachInsightCard {
@@ -108,6 +130,21 @@ export function writeAiAssistEnabled(enabled: boolean): void {
   }
 }
 
+function normalizeCountOrTextField(value: number | string | undefined): string | undefined {
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || value <= 0) return undefined;
+    return String(Math.floor(value));
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed || /^0+$/.test(trimmed) || /^null$/i.test(trimmed) || /^none$/i.test(trimmed)) {
+      return undefined;
+    }
+    return trimmed;
+  }
+  return undefined;
+}
+
 export function normalizeSubqLogToParsedResult(
   payload: SubqStructuredLogResponse | null | undefined
 ): ParsedWorkLogResult {
@@ -150,18 +187,9 @@ export function normalizeSubqLogToParsedResult(
         .filter((ep) => ep.episodeNo || ep.durationMin > 0 || ep.durationSec > 0)
     : [];
 
-  const creations =
-    typeof payload.creations === 'string' && payload.creations.trim()
-      ? payload.creations.trim()
-      : undefined;
-  const corrections =
-    typeof payload.corrections === 'string' && payload.corrections.trim()
-      ? payload.corrections.trim()
-      : undefined;
-  const extraCorrections =
-    typeof payload.extraCorrections === 'string' && payload.extraCorrections.trim()
-      ? payload.extraCorrections.trim()
-      : undefined;
+  const creations = normalizeCountOrTextField(payload.creations);
+  const corrections = normalizeCountOrTextField(payload.corrections);
+  const extraCorrections = normalizeCountOrTextField(payload.extraCorrections);
   const description =
     typeof payload.description === 'string' && payload.description.trim()
       ? payload.description.trim()
@@ -190,6 +218,42 @@ export function normalizeSubqLogToParsedResult(
     description,
     hasAnyMatch,
   };
+}
+
+export function normalizeSubqMultiLogToParsedResults(
+  payload: SubqMultiLogResponse | SubqStructuredLogResponse[] | null | undefined,
+  fallbackTodayIso?: string
+): ParsedWorkLogResult[] {
+  if (!payload) return [];
+
+  const rawEntries: SubqStructuredLogResponse[] = Array.isArray(payload)
+    ? payload
+    : Array.isArray(payload.entries)
+    ? payload.entries
+    : [payload as SubqStructuredLogResponse];
+
+  const results: ParsedWorkLogResult[] = [];
+  for (const item of rawEntries) {
+    const normalized = normalizeSubqLogToParsedResult(item);
+    const hasLoggableData = Boolean(
+      normalized.episodes.length > 0 ||
+        normalized.show ||
+        normalized.brand ||
+        normalized.creations ||
+        normalized.corrections ||
+        normalized.extraCorrections ||
+        normalized.description
+    );
+    if (!normalized.hasAnyMatch || !hasLoggableData) continue;
+
+    if (!normalized.date && fallbackTodayIso && /^\d{4}-\d{2}-\d{2}$/.test(fallbackTodayIso)) {
+      results.push({ ...normalized, date: fallbackTodayIso });
+    } else {
+      results.push(normalized);
+    }
+  }
+
+  return results;
 }
 
 export function readCachedInsightsCoach(
@@ -393,15 +457,18 @@ export async function screenshotToLog(params: {
   knownBrands: string[];
   knownShows: Array<{ brand: string; show: string }>;
   todayIso: string;
-}): Promise<ParsedWorkLogResult> {
-  const raw = await postSubqAi<SubqStructuredLogResponse>({
-    action: 'screenshot_to_log',
-    imageDataUri: params.imageDataUri,
-    knownBrands: params.knownBrands,
-    knownShows: params.knownShows,
-    todayIso: params.todayIso,
-  });
-  return normalizeSubqLogToParsedResult(raw);
+}): Promise<ParsedWorkLogResult[]> {
+  const raw = await postSubqAi<SubqMultiLogResponse>(
+    {
+      action: 'screenshot_to_log',
+      imageDataUri: params.imageDataUri,
+      knownBrands: params.knownBrands,
+      knownShows: params.knownShows,
+      todayIso: params.todayIso,
+    },
+    SUBQ_ASSISTANT_TIMEOUT_MS
+  );
+  return normalizeSubqMultiLogToParsedResults(raw, params.todayIso);
 }
 
 export async function smartParseWithAi(params: {
@@ -409,15 +476,15 @@ export async function smartParseWithAi(params: {
   knownBrands: string[];
   knownShows: Array<{ brand: string; show: string }>;
   todayIso: string;
-}): Promise<ParsedWorkLogResult> {
-  const raw = await postSubqAi<SubqStructuredLogResponse>({
+}): Promise<ParsedWorkLogResult[]> {
+  const raw = await postSubqAi<SubqMultiLogResponse>({
     action: 'smart_parse',
     text: params.text,
     knownBrands: params.knownBrands,
     knownShows: params.knownShows,
     todayIso: params.todayIso,
   });
-  return normalizeSubqLogToParsedResult(raw);
+  return normalizeSubqMultiLogToParsedResults(raw, params.todayIso);
 }
 
 export async function generateInsightsCoach(
@@ -477,18 +544,55 @@ export function prepareAssistantMessagesForPayload(
 export async function sendAssistantChat(params: {
   contextSnapshot: AssistantContextSnapshot;
   messages: AssistantChatMessage[];
-}): Promise<string> {
+  knownBrands?: string[];
+  todayIso?: string;
+}): Promise<AssistantChatResponse> {
   const payloadMessages = prepareAssistantMessagesForPayload(params.messages, 10);
-  const res = await postSubqAi<{ reply: string }>(
+  const res = await postSubqAi<{
+    reply: string;
+    parsedEntries?: SubqStructuredLogResponse[];
+  }>(
     {
       action: 'assistant_chat',
       contextSnapshot: params.contextSnapshot,
       messages: payloadMessages,
+      ...(params.knownBrands ? { knownBrands: params.knownBrands } : {}),
+      ...(params.todayIso ? { todayIso: params.todayIso } : {}),
     },
     SUBQ_ASSISTANT_TIMEOUT_MS
   );
   if (!res || typeof res.reply !== 'string' || !res.reply.trim()) {
     throw new SubqActionError('AI Assistant returned an empty response.');
   }
-  return res.reply.trim();
+
+  const reply = res.reply.trim();
+  const fallbackToday =
+    params.todayIso || params.contextSnapshot?.profile?.todayIstIso || '';
+  let parsedEntries = normalizeSubqMultiLogToParsedResults(
+    res.parsedEntries,
+    fallbackToday
+  );
+
+  // Defensive client fallback: if the assistant formatted explicit `Date: YYYY-MM-DD`
+  // Quick Paste blocks in its reply without appending the hidden JSON marker, extract them cleanly.
+  if (
+    parsedEntries.length === 0 &&
+    /(?:^|\n)\s*date\s*:\s*20\d{2}-\d{2}-\d{2}/i.test(reply)
+  ) {
+    const fallbackBrands = params.knownBrands ?? [];
+    const fallbackExtracted = parseMultiDateQuickText(
+      reply,
+      fallbackBrands,
+      [],
+      fallbackToday || new Date().toISOString().slice(0, 10)
+    ).filter((e) => e.episodes.length > 0 || Boolean(e.show));
+    if (fallbackExtracted.length > 0) {
+      parsedEntries = fallbackExtracted;
+    }
+  }
+
+  return {
+    reply,
+    ...(parsedEntries.length > 0 ? { parsedEntries } : {}),
+  };
 }

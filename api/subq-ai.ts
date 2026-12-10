@@ -25,22 +25,29 @@ interface KnownShowInput {
   show: string;
 }
 
-interface ParsedEpisodeOutput {
+export interface ParsedEpisodeOutput {
   episodeNo: string;
   minutes: number;
   seconds: number;
 }
 
-interface StructuredLogOutput {
-  date?: string;
+export interface StructuredLogEntryOutput {
+  date: string;
   brand?: string;
   show?: string;
   episodes: ParsedEpisodeOutput[];
-  creations?: string;
-  corrections?: string;
-  extraCorrections?: string;
+  creations?: number | string;
+  corrections?: number | string;
+  extraCorrections?: number | string;
   description?: string;
 }
+
+export interface MultiLogExtractionOutput {
+  entries: StructuredLogEntryOutput[];
+}
+
+const ENTRIES_JSON_START_MARKER = '<<<FRAMELOG_ENTRIES_JSON>>>';
+const ENTRIES_JSON_END_MARKER = '<<<END_FRAMELOG_ENTRIES_JSON>>>';
 
 interface CoachInsightOutput {
   tag: string;
@@ -277,17 +284,38 @@ function resolveBrandMatch(brand: string | undefined, knownBrands: string[]): st
   return exact ?? trimmed;
 }
 
-function normalizeStructuredLogOutput(
+function toOptionalCountOrText(value: unknown, maxLen = 400): number | string | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const safe = Math.max(0, Math.floor(value));
+    return safe;
+  }
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || /^null$/i.test(trimmed) || /^none$/i.test(trimmed)) {
+    return undefined;
+  }
+  if (/^\d+$/.test(trimmed)) {
+    const parsed = Number.parseInt(trimmed, 10);
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      return parsed;
+    }
+  }
+  return trimmed.slice(0, maxLen);
+}
+
+function normalizeSingleEntryOutput(
   raw: unknown,
-  knownBrands: string[]
-): StructuredLogOutput {
+  knownBrands: string[],
+  fallbackDateIso: string
+): StructuredLogEntryOutput | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    throw new Error('Parsed payload must be a JSON object.');
+    return null;
   }
 
   const rec = raw as Record<string, unknown>;
   const rawDate = toOptionalString(rec.date, 20);
-  const date = rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : undefined;
+  const date =
+    rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : fallbackDateIso;
   const brand = resolveBrandMatch(toOptionalString(rec.brand, 80), knownBrands);
   const show = toOptionalString(rec.show, 120);
 
@@ -305,21 +333,103 @@ function normalizeStructuredLogOutput(
     }
   }
 
-  const creations = toOptionalString(rec.creations, 400);
-  const corrections = toOptionalString(rec.corrections, 400);
-  const extraCorrections = toOptionalString(rec.extraCorrections, 400);
+  const creations = toOptionalCountOrText(rec.creations, 400);
+  const corrections = toOptionalCountOrText(rec.corrections, 400);
+  const extraCorrections = toOptionalCountOrText(rec.extraCorrections, 400);
   const description = toOptionalString(rec.description, 600);
 
+  const hasPositiveCounts =
+    (typeof creations === 'number' ? creations > 0 : Boolean(creations)) ||
+    (typeof corrections === 'number' ? corrections > 0 : Boolean(corrections)) ||
+    (typeof extraCorrections === 'number' ? extraCorrections > 0 : Boolean(extraCorrections));
+
+  const hasContent = Boolean(
+    episodes.length > 0 || brand || show || hasPositiveCounts || description
+  );
+  if (!hasContent) {
+    return null;
+  }
+
   return {
-    ...(date ? { date } : {}),
+    date,
     ...(brand ? { brand } : {}),
     ...(show ? { show } : {}),
     episodes,
-    ...(creations ? { creations } : {}),
-    ...(corrections ? { corrections } : {}),
-    ...(extraCorrections ? { extraCorrections } : {}),
+    ...(creations !== undefined ? { creations } : {}),
+    ...(corrections !== undefined ? { corrections } : {}),
+    ...(extraCorrections !== undefined ? { extraCorrections } : {}),
     ...(description ? { description } : {}),
   };
+}
+
+export function normalizeMultiLogOutput(
+  raw: unknown,
+  knownBrands: string[],
+  todayIso: string
+): MultiLogExtractionOutput {
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('Parsed payload must be a JSON object.');
+  }
+
+  const candidates: unknown[] = Array.isArray(raw)
+    ? raw
+    : Array.isArray((raw as { entries?: unknown }).entries)
+    ? ((raw as { entries: unknown[] }).entries)
+    : [raw];
+
+  const entries: StructuredLogEntryOutput[] = [];
+  for (const item of candidates) {
+    const normalized = normalizeSingleEntryOutput(item, knownBrands, todayIso);
+    if (normalized) {
+      entries.push(normalized);
+    }
+    if (entries.length >= 60) break;
+  }
+
+  return { entries };
+}
+
+export function extractAssistantReplyAndEntries(
+  rawReply: string,
+  knownBrands: string[],
+  todayIso: string
+): { reply: string; parsedEntries?: StructuredLogEntryOutput[] } {
+  const startIdx = rawReply.indexOf(ENTRIES_JSON_START_MARKER);
+  if (startIdx === -1) {
+    return { reply: rawReply.trim() };
+  }
+
+  const endIdx = rawReply.indexOf(
+    ENTRIES_JSON_END_MARKER,
+    startIdx + ENTRIES_JSON_START_MARKER.length
+  );
+
+  const jsonSection =
+    endIdx !== -1
+      ? rawReply.slice(startIdx + ENTRIES_JSON_START_MARKER.length, endIdx)
+      : rawReply.slice(startIdx + ENTRIES_JSON_START_MARKER.length);
+
+  const visibleBefore = rawReply.slice(0, startIdx).trim();
+  const visibleAfter =
+    endIdx !== -1
+      ? rawReply.slice(endIdx + ENTRIES_JSON_END_MARKER.length).trim()
+      : '';
+  const visibleReply = [visibleBefore, visibleAfter].filter(Boolean).join('\n\n').trim();
+
+  try {
+    const parsedJson = parseDefensivelyJson(jsonSection);
+    const { entries } = normalizeMultiLogOutput(parsedJson, knownBrands, todayIso);
+    if (entries.length > 0) {
+      return {
+        reply: visibleReply || rawReply.trim(),
+        parsedEntries: entries,
+      };
+    }
+  } catch {
+    // Fall back gracefully to visible reply if JSON section was malformed
+  }
+
+  return { reply: visibleReply || rawReply.trim() };
 }
 
 function normalizeInsightsCoachOutput(raw: unknown): InsightsCoachOutput {
@@ -358,29 +468,39 @@ function buildLogExtractionSystemPrompt(
   knownShows: KnownShowInput[],
   todayIso: string
 ): string {
+  const currentYear = todayIso.slice(0, 4);
   return [
     'You are FrameLog Parser, a deterministic JSON extractor for AI video episode producers.',
-    `Reference today date (IST): ${todayIso}.`,
+    `Reference today date (IST): ${todayIso} (current year: ${currentYear}).`,
     `Known brands/platforms: ${knownBrands.length > 0 ? knownBrands.join(', ') : 'None'}.`,
     `Known shows: ${
       knownShows.length > 0
         ? knownShows.map((s) => `${s.brand} -> ${s.show}`).join('; ')
         : 'None'
     }.`,
-    'Parse Hindi, Hinglish (Romanized Hindi + English like "aaj", "kal", "parso", "minute", "second", "ek", "do", "teen", "pandrah", "kiya", "tha"), or messy English text / screenshots.',
-    'Resolve relative dates cleanly: today/aaj -> todayIso, yesterday/kal -> todayIso minus 1 day, day before yesterday/parso -> todayIso minus 2 days.',
-    'Return ONLY raw JSON (no markdown fences, no commentary) with exact keys:',
+    'Parse Hindi, Hinglish (Romanized Hindi + English like "aaj", "kal", "parso", "minute", "second", "ek", "do", "teen", "pandrah", "kiya", "tha"), messy English text, WhatsApp logs, or handwritten monthly notebook pages/screenshots.',
+    'MULTI-DATE & HANDWRITTEN NOTEBOOK RULES:',
+    '- If an image or text contains a month/range header (e.g. "[Dec 1 to 31]") and row numbers in the left margin (1, 2, 3...), map each numbered row to its exact calendar date (YYYY-MM-DD, using the current year if omitted).',
+    '- Skip blank rows or off-days ("Sunday", "Holiday", "Off", "Leave").',
+    '- Keep every show, episode number, duration (MM:SS), creation count, correction count, extra correction count, and note strictly tied to its OWN date. NEVER merge episodes from different dates into one entry.',
+    '- If a single date has two completely different Shows or Brands on the same day, output separate objects in "entries" with that same "date" so each Show logs cleanly.',
+    '- Resolve relative dates cleanly: today/aaj -> todayIso, yesterday/kal -> todayIso minus 1 day, day before yesterday/parso -> todayIso minus 2 days. If no date is stated at all for a single-day note, use todayIso.',
+    'Return ONLY raw JSON (no markdown fences, no commentary) with exact schema:',
     '{',
-    '  "date": "YYYY-MM-DD or null",',
-    '  "brand": "string or null",',
-    '  "show": "string or null",',
-    '  "episodes": [{ "episodeNo": "Ep 14", "minutes": 2, "seconds": 30 }],',
-    '  "creations": "string or null",',
-    '  "corrections": "string or null",',
-    '  "extraCorrections": "string or null",',
-    '  "description": "string or null"',
+    '  "entries": [',
+    '    {',
+    '      "date": "YYYY-MM-DD",',
+    '      "brand": "string or null",',
+    '      "show": "string or null",',
+    '      "episodes": [{ "episodeNo": "Ep 14", "minutes": 2, "seconds": 30 }],',
+    '      "creations": 1,',
+    '      "corrections": 0,',
+    '      "extraCorrections": 0,',
+    '      "description": "string or null"',
+    '    }',
+    '  ]',
     '}',
-    'Rules: match known brand/show casing when applicable; format episode labels like "Ep 14" when numbered; keep minutes >= 0 and seconds in 0..59; leave unknown fields as null or empty array.',
+    'Rules: match known brand/show casing when applicable; format episode labels like "Ep 14" when numbered; keep minutes >= 0 and seconds in 0..59; use non-negative integer counts (or concise note strings if descriptive) for creations/corrections/extraCorrections; leave unknown fields as null or empty array.',
   ].join('\n');
 }
 
@@ -509,28 +629,32 @@ export default async function handler(
       const knownShows = sanitizeKnownShows(body.knownShows);
       const todayIso = sanitizeTodayIso(body.todayIso);
 
-      const content = await callSubqChatCompletion(apiKey, [
-        {
-          role: 'system',
-          content: buildLogExtractionSystemPrompt(knownBrands, knownShows, todayIso),
-        },
-        {
-          role: 'user',
-          content: [
-            {
-              type: 'text',
-              text: 'Extract the episode production log details (date, brand/platform, show, episode numbers with minutes and seconds, creations, corrections, extraCorrections, description) from this screenshot. Return JSON only.',
-            },
-            {
-              type: 'image_url',
-              image_url: { url: imageDataUri },
-            },
-          ],
-        },
-      ]);
+      const content = await callSubqChatCompletion(
+        apiKey,
+        [
+          {
+            role: 'system',
+            content: buildLogExtractionSystemPrompt(knownBrands, knownShows, todayIso),
+          },
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'text',
+                text: 'Extract every dated episode production entry from this screenshot or handwritten sheet (preserve each date separately, map month headers + margin day numbers 1..31 to YYYY-MM-DD, skip blank/Sunday/Holiday/Off rows, and split distinct shows on the same day into separate entries). Return JSON only with { "entries": [...] }.',
+              },
+              {
+                type: 'image_url',
+                image_url: { url: imageDataUri },
+              },
+            ],
+          },
+        ],
+        ASSISTANT_TIMEOUT_MS
+      );
 
       const parsed = parseDefensivelyJson(content);
-      const normalized = normalizeStructuredLogOutput(parsed, knownBrands);
+      const normalized = normalizeMultiLogOutput(parsed, knownBrands, todayIso);
       sendJson(res, 200, normalized);
       return;
     }
@@ -553,12 +677,12 @@ export default async function handler(
         },
         {
           role: 'user',
-          content: `Parse this Hindi, Hinglish, or English production note/transcript into structured log JSON:\n\n${text}`,
+          content: `Parse this Hindi, Hinglish, or English production note/transcript into date-grouped structured JSON ({ "entries": [...] }). Never merge different dates into one entry:\n\n${text}`,
         },
       ]);
 
       const parsed = parseDefensivelyJson(content);
-      const normalized = normalizeStructuredLogOutput(parsed, knownBrands);
+      const normalized = normalizeMultiLogOutput(parsed, knownBrands, todayIso);
       sendJson(res, 200, normalized);
       return;
     }
@@ -654,8 +778,20 @@ export default async function handler(
         return;
       }
 
+      const snapshotObj = contextSnapshot as {
+        todayIso?: unknown;
+        profile?: { customBrands?: unknown; todayIstIso?: unknown };
+      };
+      const assistantTodayIso = sanitizeTodayIso(
+        body.todayIso ?? snapshotObj.profile?.todayIstIso ?? snapshotObj.todayIso
+      );
+      const assistantKnownBrands = sanitizeStringList(
+        body.knownBrands ?? snapshotObj.profile?.customBrands
+      );
+
       const systemPrompt = [
         'You are the FrameLog Studio Assistant helping an AI video episode producer directly inside FrameLog.',
+        `Reference today date (IST): ${assistantTodayIso}.`,
         'STRICT GROUNDING RULES:',
         '- Ground every number, episode count, duration (MM:SS), date, streak, badge progress, efficiency %, and earnings figure strictly in the provided contextSnapshot JSON.',
         '- Never invent fake episodes, dates, shows, or earnings. If logs or a Wallet rate are missing, state that clearly and tell the user exactly where in FrameLog to add them (e.g., Log tab or Profile -> Wallet & Earnings).',
@@ -663,21 +799,44 @@ export default async function handler(
         '- Keep replies concise, structured (short totals, crisp **bold** labels, clean bullet points, and ready-to-copy WhatsApp drafts when asked).',
         '- Do NOT use emojis.',
         '',
+        'MULTI-DATE LOG EXTRACTION & QUICK PASTE RULES (WHEN USER UPLOADS AN IMAGE OR ASKS TO LOG/FORMAT EPISODES):',
+        '- If the user uploads an image (such as a handwritten monthly notebook page with a month header like "[Dec 1 to 31]" and left-margin day numbers 1..31, or a screenshot) or pastes text asking to log/update/format episodes across one or more dates:',
+        '  1. Map each numbered row to its exact calendar date (YYYY-MM-DD, using the current year if omitted). Skip blank rows or off-days ("Sunday", "Holiday", "Off"). Never merge episodes from different dates into one entry. If two different Shows/Brands appear on the same date, output separate blocks for that same date.',
+        '  2. In your visible reply, output a clean date-separated Quick Paste format repeating this exact block for each distinct day/show:',
+        '     Date: YYYY-MM-DD',
+        '     Brand: <Brand or blank>',
+        '     Show: <Show>',
+        '     Ep 1 - 03:08',
+        '     Creations: 1 | Corrections: 0 | Extra Corrections: 0',
+        '     Notes: <optional>',
+        '  3. At the very end of your response, append the structured JSON inside these EXACT delimiters (do NOT explain the delimiters):',
+        `     ${ENTRIES_JSON_START_MARKER}`,
+        '     {"entries":[{"date":"YYYY-MM-DD","brand":"","show":"","episodes":[{"episodeNo":"Ep 1","minutes":3,"seconds":8}],"creations":1,"corrections":0,"extraCorrections":0,"description":""}]}',
+        `     ${ENTRIES_JSON_END_MARKER}`,
+        '- Only include the delimiter JSON block when you extracted one or more loggable episode entries from the user message or attached image.',
+        '',
         `LIVE USER CONTEXT SNAPSHOT:\n${JSON.stringify(contextSnapshot)}`,
       ].join('\n');
 
-      const reply = await callSubqChatCompletion(
+      const rawReply = await callSubqChatCompletion(
         apiKey,
         [{ role: 'system', content: systemPrompt }, ...formattedMessages],
         ASSISTANT_TIMEOUT_MS
       );
 
-      const cleanedReply = reply.trim();
+      const { reply: cleanedReply, parsedEntries } = extractAssistantReplyAndEntries(
+        rawReply,
+        assistantKnownBrands,
+        assistantTodayIso
+      );
       if (!cleanedReply) {
         throw new Error('AI Assistant returned an empty reply.');
       }
 
-      sendJson(res, 200, { reply: cleanedReply });
+      sendJson(res, 200, {
+        reply: cleanedReply,
+        ...(parsedEntries && parsedEntries.length > 0 ? { parsedEntries } : {}),
+      });
       return;
     }
 

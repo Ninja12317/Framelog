@@ -306,6 +306,71 @@ export const firestoreService = {
     await deleteDoc(logRef);
   },
 
+  /**
+   * Saves multiple dated work logs atomically in chunked Firestore writeBatch commits (max 450 per commit)
+   * and returns the created WorkLog records with their Firestore document IDs for Undo support.
+   */
+  async createWorkLogsBatch(uid: string, drafts: WorkLogDraft[]): Promise<WorkLog[]> {
+    if (drafts.length === 0) return [];
+    const baseNow = Date.now();
+    const createdRecords: WorkLog[] = [];
+    const chunkSize = 450;
+
+    for (let i = 0; i < drafts.length; i += chunkSize) {
+      const batch = writeBatch(db);
+      const slice = drafts.slice(i, i + chunkSize);
+
+      for (let j = 0; j < slice.length; j += 1) {
+        const draft = slice[j];
+        const episodes = normalizeEpisodes(draft.episodes);
+        const totalDurationSeconds = episodes.reduce((sum, ep) => sum + ep.durationSeconds, 0);
+        const logRef = doc(workLogsColRef(uid));
+        const ts = baseNow + i + j;
+
+        const record: WorkLog = {
+          id: logRef.id,
+          date: draft.date,
+          brand: draft.brand.trim(),
+          show: draft.show.trim(),
+          episodes,
+          totalDurationSeconds,
+          creations: draft.creations.trim(),
+          corrections: draft.corrections.trim(),
+          extraCorrections: draft.extraCorrections.trim(),
+          description: draft.description.trim(),
+          createdAt: ts,
+          updatedAt: ts,
+        };
+
+        const { id: _ignored, ...firestorePayload } = record;
+        batch.set(logRef, firestorePayload);
+        createdRecords.push(record);
+      }
+
+      await batch.commit();
+    }
+
+    return createdRecords;
+  },
+
+  /**
+   * Deletes specific workLog document IDs in chunked writeBatch commits (used for multi-date Undo).
+   */
+  async deleteWorkLogsBatch(uid: string, logIds: string[]): Promise<void> {
+    const uniqueIds = Array.from(new Set(logIds.filter(Boolean)));
+    if (uniqueIds.length === 0) return;
+    const chunkSize = 450;
+
+    for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+      const batch = writeBatch(db);
+      const slice = uniqueIds.slice(i, i + chunkSize);
+      for (const id of slice) {
+        batch.delete(doc(db, 'users', uid, 'workLogs', id));
+      }
+      await batch.commit();
+    }
+  },
+
   async updateUserSettings(uid: string, patch: Partial<UserProfileSettings>): Promise<void> {
     const ref = profileDocRef(uid);
     await setDoc(ref, { ...patch, updatedAt: Date.now() }, { merge: true });
